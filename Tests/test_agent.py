@@ -1,3 +1,4 @@
+import plistlib
 import runpy
 import shutil
 import subprocess
@@ -106,3 +107,17 @@ def test_daemon_start_restarts_installed_mcp(
         for call in run.call_args_list
         if call.args[0][1] != "print"
     )
+
+
+def test_install_keeps_daemon_alive_after_a_clean_exit(
+    tmp_path: Path, agent: dict[str, Any]
+) -> None:
+    home = tmp_path / "home"
+    plist = home / "Library/LaunchAgents/dev.devling.plist"
+    with (
+        patch.object(Path, "home", return_value=home),
+        patch("subprocess.run") as run,
+    ):
+        run.return_value = subprocess.CompletedProcess([], 1)
+        agent["install"]("gui/501", "gui/501/dev.devling", plist)
+    assert plistlib.loads(plist.read_bytes())["KeepAlive"] is True
