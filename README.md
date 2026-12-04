@@ -1,8 +1,8 @@
-# Simple Pet
+# Devling
 
 A macOS desktop companion for your ongoing work.
 
-![Simple Pet demo](docs/media/simple-pet.webp)
+![Devling demo](docs/media/devling.webp)
 
 ## Quick start
 
@@ -57,8 +57,8 @@ MCP server. Configure your agent to launch the executable using its absolute pat
 ```json
 {
   "mcpServers": {
-    "simple-pet": {
-      "command": "/absolute/path/to/simple-pet/bin/pet-mcp"
+    "devling": {
+      "command": "/absolute/path/to/devling-assistant/bin/pet-mcp"
     }
   }
 }
@@ -142,8 +142,8 @@ make install-mcp-agent
 To enable HTTP writes for the LaunchAgent, pass
 `ARGS='--write-token-file /private/path/write-token'` when installing.
 
-The user LaunchAgent is `dev.simple-pet.mcp`. It defaults to `127.0.0.1:18765`.
-Its logs are `~/Library/Logs/Simple Pet/mcp-stdout.log` and `mcp-stderr.log`.
+The user LaunchAgent is `dev.devling.mcp`. It defaults to `127.0.0.1:18765`.
+Its logs are `~/Library/Logs/Devling/mcp-stdout.log` and `mcp-stderr.log`.
 Use `make restart-mcp-agent`, `make status-mcp-agent`, and
 `make uninstall-mcp-agent` to manage it. Stop a foreground HTTP server before
 installing the agent. To rotate the credential, remove the token file and restart
@@ -156,7 +156,7 @@ then install the persistent tunnel with your ngrok domain:
 make install-tunnel-agent ARGS='--domain your-domain.ngrok.app'
 ```
 
-The user LaunchAgent is `dev.simple-pet.tunnel`. It forwards the configured HTTPS
+The user LaunchAgent is `dev.devling.tunnel`. It forwards the configured HTTPS
 endpoint to `http://127.0.0.1:18765`. The domain is stored in its plist and can be
 changed by reinstalling with another `--domain`. The MCP agent runs separately.
 Use `make restart-tunnel-agent`, `make status-tunnel-agent`, and
@@ -212,7 +212,7 @@ but no bearer token. Both credentials permit MCP initialization and `tools/list`
 Clients should omit the browser `Origin` header because the MCP server accepts
 loopback origins only.
 
-Tunnel lifecycle logs are `~/Library/Logs/Simple Pet/tunnel-stdout.log` and
+Tunnel lifecycle logs are `~/Library/Logs/Devling/tunnel-stdout.log` and
 `tunnel-stderr.log`. The launcher suppresses ngrok's raw output so policy errors
 cannot print the embedded secret. Ngrok request inspection is disabled. Keep the
 account's [Traffic Inspector Full Capture](https://ngrok.com/docs/obs/traffic-inspection/http-requests)
@@ -286,6 +286,6 @@ the event contract, retry settings, and delivery guarantees.
 
 ## License and attribution
 
-Simple Pet is a fork and rebuild of [OpenPets](https://github.com/OpenPetsHQ/openpets). Credit goes to the OpenPets authors for the original project and artwork.
+Devling is a fork and rebuild of [OpenPets](https://github.com/OpenPetsHQ/openpets). Credit goes to the OpenPets authors for the original project and artwork.
 
-Simple Pet is licensed under the [MIT license](LICENSE), retaining OpenPets’ copyright notice.
+Devling is licensed under the [MIT license](LICENSE), retaining OpenPets’ copyright notice.

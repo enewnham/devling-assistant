@@ -2,7 +2,7 @@
 
 ## Context
 
-Simple Pet is an ambient persona that shares the developer's workspace. Its pack
+Devling is an ambient persona that shares the developer's workspace. Its pack
 supplies a body and its persona configuration supplies its identity, voice, and
 quirks. It can be dry, nosy, or a little snarky, and it wants to keep the developer
 company. Agent work gives it something to care about. Long reports belong in

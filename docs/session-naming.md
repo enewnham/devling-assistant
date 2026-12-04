@@ -12,7 +12,7 @@ Naming is disabled by default. Enable it with a `naming` block in
 }
 ```
 
-At the first `intent` of a top-level session with a `zmx_session`, Simple Pet
+At the first `intent` of a top-level session with a `zmx_session`, Devling
 immediately asks its configured Anthropic model to name the work. Sessions with
 a parent and sessions without a zmx identifier are ignored. Later prompts and
 workstream mark changes do not trigger naming.
@@ -46,7 +46,7 @@ The command receives one JSON object on stdin:
 ```
 
 `thread_id` is the harness's native session identifier, also exposed as `session`.
-A missing cwd is `null`. Simple Pet supplies this contract without depending on
+A missing cwd is `null`. Devling supplies this contract without depending on
 an agent management tool.
 
 The argv command executes directly with the fixed system `PATH` used by

@@ -1,5 +1,5 @@
 [project]
-name = "simple-pet"
+name = "devling-assistant"
 version = "0.1.0"
 description = "A native desktop pet with a local Haiku companion daemon"
 requires-python = ">=3.15"

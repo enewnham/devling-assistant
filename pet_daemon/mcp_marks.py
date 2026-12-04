@@ -25,7 +25,7 @@ def marked_summary(
     title = " ".join(text.split())[:160]
     generated = {
         "basis": "derived",
-        "author": "simple-pet",
+        "author": "devling",
         "source": excerpt["source"],
     }
     values = mark_values(mark)

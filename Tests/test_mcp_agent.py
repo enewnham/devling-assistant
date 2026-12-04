@@ -27,16 +27,16 @@ def agent(tmp_path: Path) -> dict[str, Any]:
 def test_install_serves_authenticated_http_without_shell_or_environment_secrets(
     tmp_path: Path, agent: dict[str, Any]
 ) -> None:
-    plist = tmp_path / "home/Library/LaunchAgents/dev.simple-pet.mcp.plist"
+    plist = tmp_path / "home/Library/LaunchAgents/dev.devling.mcp.plist"
     with (
         patch.object(Path, "home", return_value=tmp_path / "home"),
         patch("subprocess.run") as run,
     ):
         run.return_value = subprocess.CompletedProcess([], 1)
-        agent["install"]("gui/501", "gui/501/dev.simple-pet.mcp", plist)
+        agent["install"]("gui/501", "gui/501/dev.devling.mcp", plist)
     payload = plistlib.loads(plist.read_bytes())
     checkout = tmp_path / "pet checkout"
-    assert payload["Label"] == "dev.simple-pet.mcp"
+    assert payload["Label"] == "dev.devling.mcp"
     assert payload["ProgramArguments"] == [
         str(checkout / ".venv/bin/python"),
         "-m",
@@ -53,11 +53,11 @@ def test_install_serves_authenticated_http_without_shell_or_environment_secrets(
     assert payload["Umask"] == 0o077
     assert payload["KeepAlive"] == {"SuccessfulExit": False}
     assert payload["StandardErrorPath"] == str(
-        tmp_path / "home/Library/Logs/Simple Pet/mcp-stderr.log"
+        tmp_path / "home/Library/Logs/Devling/mcp-stderr.log"
     )
     assert [call.args[0] for call in run.call_args_list] == [
-        ["/bin/launchctl", "print", "gui/501/dev.simple-pet.mcp"],
-        ["/bin/launchctl", "enable", "gui/501/dev.simple-pet.mcp"],
+        ["/bin/launchctl", "print", "gui/501/dev.devling.mcp"],
+        ["/bin/launchctl", "enable", "gui/501/dev.devling.mcp"],
         ["/bin/launchctl", "bootstrap", "gui/501", str(plist)],
     ]
 
@@ -77,7 +77,7 @@ def test_controls_target_the_mcp_service(
     ):
         agent["main"]()
     run.assert_called_once_with(
-        ["/bin/launchctl", *command, "gui/501/dev.simple-pet.mcp"], check=True
+        ["/bin/launchctl", *command, "gui/501/dev.devling.mcp"], check=True
     )
 
 
@@ -85,7 +85,7 @@ def test_uninstall_stops_only_the_mcp_service_and_removes_its_plist(
     tmp_path: Path, agent: dict[str, Any]
 ) -> None:
     home = tmp_path / "home"
-    plist = home / "Library/LaunchAgents/dev.simple-pet.mcp.plist"
+    plist = home / "Library/LaunchAgents/dev.devling.mcp.plist"
     plist.parent.mkdir(parents=True)
     plist.touch()
     with (
@@ -98,8 +98,8 @@ def test_uninstall_stops_only_the_mcp_service_and_removes_its_plist(
         agent["main"]()
     assert not plist.exists()
     assert [call.args[0] for call in run.call_args_list] == [
-        ["/bin/launchctl", "print", "gui/501/dev.simple-pet.mcp"],
-        ["/bin/launchctl", "bootout", "gui/501/dev.simple-pet.mcp"],
+        ["/bin/launchctl", "print", "gui/501/dev.devling.mcp"],
+        ["/bin/launchctl", "bootout", "gui/501/dev.devling.mcp"],
     ]
 
 
@@ -115,7 +115,7 @@ def test_install_persists_the_selected_port(
     ):
         run.return_value = subprocess.CompletedProcess([], 1)
         agent["main"]()
-    plist = home / "Library/LaunchAgents/dev.simple-pet.mcp.plist"
+    plist = home / "Library/LaunchAgents/dev.devling.mcp.plist"
     payload = plistlib.loads(plist.read_bytes())
     assert payload["ProgramArguments"][-2:] == ["--port", "8766"]
 

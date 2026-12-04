@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "SimplePet",
+    name: "Devling",
     platforms: [.macOS(.v12)],
     products: [
         .executable(name: "pet-overlay", targets: ["PetOverlay"])

@@ -153,7 +153,7 @@ class WorkstreamMarkToolTests(unittest.IsolatedAsyncioTestCase):
         )
         restored: dict[str, Any] = self.work.workstream(id)
         self.assertEqual(restored["title"], "Implement /first")
-        self.assertEqual(restored["title_provenance"]["author"], "simple-pet")
+        self.assertEqual(restored["title_provenance"]["author"], "devling")
         self.assertEqual(restored["goal"]["text"], "Implement /first")
         self.assertEqual(restored["mark"]["values"]["status"], "blocked")
 

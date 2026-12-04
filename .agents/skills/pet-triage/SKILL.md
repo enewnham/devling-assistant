@@ -1,6 +1,6 @@
 ---
 name: pet-triage
-description: Investigate a recent Simple Pet behavior such as speech, silence, reactions, naps, movement, or timing using local evidence and replay experiments.
+description: Investigate a recent Devling behavior such as speech, silence, reactions, naps, movement, or timing using local evidence and replay experiments.
 ---
 
 # Pet triage

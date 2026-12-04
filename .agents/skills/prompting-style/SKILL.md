@@ -1,11 +1,11 @@
 ---
 name: prompting-style
-description: Apply Simple Pet's principles for model reasoning, information selection, factual grounding, and persona when designing or reviewing model inputs and outputs.
+description: Apply Devling's principles for model reasoning, information selection, factual grounding, and persona when designing or reviewing model inputs and outputs.
 ---
 
 # Prompting style
 
-Simple Pet uses a lightweight model to turn an understood situation into grounded,
+Devling uses a lightweight model to turn an understood situation into grounded,
 personal dialogue. Shape the information so that little interpretive work remains
 by the time the model expresses it. These principles guide design choices. Let the
 implementation establish the appropriate components and representations.

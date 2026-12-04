@@ -1,6 +1,6 @@
 # Codebase guide
 
-Simple Pet is a macOS desktop companion for coding agents. A Python daemon tracks
+Devling is a macOS desktop companion for coding agents. A Python daemon tracks
 agent activity and generates commentary with Claude Haiku. A Swift/AppKit overlay
 renders the pet. They communicate over local Unix datagram sockets.
 

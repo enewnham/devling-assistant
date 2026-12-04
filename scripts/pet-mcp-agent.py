@@ -4,7 +4,7 @@ import plistlib
 import subprocess
 from pathlib import Path
 
-LABEL = "dev.simple-pet.mcp"
+LABEL = "dev.devling.mcp"
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -33,7 +33,7 @@ def install(
             raise SystemExit(
                 f"Missing {path}. Run make setup and configure the pet first."
             )
-    logs = Path.home() / "Library/Logs/Simple Pet"
+    logs = Path.home() / "Library/Logs/Devling"
     logs.mkdir(parents=True, exist_ok=True)
     plist.parent.mkdir(parents=True, exist_ok=True)
     arguments = [
@@ -80,9 +80,7 @@ def port_number(value: str) -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Manage the Simple Pet MCP LaunchAgent"
-    )
+    parser = argparse.ArgumentParser(description="Manage the Devling MCP LaunchAgent")
     parser.add_argument("action", choices=("install", "uninstall", "restart", "status"))
     parser.add_argument("--port", type=port_number, default=18765)
     parser.add_argument("--write-token-file", type=Path)

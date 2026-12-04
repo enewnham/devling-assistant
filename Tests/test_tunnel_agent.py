@@ -43,7 +43,7 @@ def test_install_persists_domain_and_binary_with_private_logs(
     ):
         run.return_value = subprocess.CompletedProcess([], 1)
         agent["main"]()
-    plist = home / "Library/LaunchAgents/dev.simple-pet.tunnel.plist"
+    plist = home / "Library/LaunchAgents/dev.devling.tunnel.plist"
     payload = plistlib.loads(plist.read_bytes())
     checkout = tmp_path / "pet checkout"
     assert payload["ProgramArguments"] == [
@@ -61,14 +61,14 @@ def test_install_persists_domain_and_binary_with_private_logs(
     assert payload["RunAtLoad"] is True
     assert payload["Umask"] == 0o077
     assert payload["StandardErrorPath"] == str(
-        home / "Library/Logs/Simple Pet/tunnel-stderr.log"
+        home / "Library/Logs/Devling/tunnel-stderr.log"
     )
     secret = (checkout / "state/pet-mcp-tunnel.secret").read_text().strip()
     assert secret not in plist.read_text()
     assert secret not in capsys.readouterr().out
     assert [call.args[0] for call in run.call_args_list] == [
-        ["/bin/launchctl", "print", "gui/501/dev.simple-pet.tunnel"],
-        ["/bin/launchctl", "enable", "gui/501/dev.simple-pet.tunnel"],
+        ["/bin/launchctl", "print", "gui/501/dev.devling.tunnel"],
+        ["/bin/launchctl", "enable", "gui/501/dev.devling.tunnel"],
         ["/bin/launchctl", "bootstrap", "gui/501", str(plist)],
     ]
 
@@ -112,7 +112,7 @@ def test_controls_target_the_tunnel_service(
     ):
         agent["main"]()
     run.assert_called_once_with(
-        ["/bin/launchctl", *command, "gui/501/dev.simple-pet.tunnel"], check=True
+        ["/bin/launchctl", *command, "gui/501/dev.devling.tunnel"], check=True
     )
 
 
@@ -166,7 +166,7 @@ def test_uninstall_removes_only_the_tunnel_service(
     tmp_path: Path, agent: dict[str, Any]
 ) -> None:
     home = tmp_path / "home"
-    plist = home / "Library/LaunchAgents/dev.simple-pet.tunnel.plist"
+    plist = home / "Library/LaunchAgents/dev.devling.tunnel.plist"
     plist.parent.mkdir(parents=True)
     plist.touch()
     with (
@@ -179,6 +179,6 @@ def test_uninstall_removes_only_the_tunnel_service(
         agent["main"]()
     assert not plist.exists()
     assert [call.args[0] for call in run.call_args_list] == [
-        ["/bin/launchctl", "print", "gui/501/dev.simple-pet.tunnel"],
-        ["/bin/launchctl", "bootout", "gui/501/dev.simple-pet.tunnel"],
+        ["/bin/launchctl", "print", "gui/501/dev.devling.tunnel"],
+        ["/bin/launchctl", "bootout", "gui/501/dev.devling.tunnel"],
     ]

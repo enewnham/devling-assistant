@@ -4,7 +4,7 @@ import plistlib
 import subprocess
 from pathlib import Path
 
-LABEL = "dev.simple-pet"
+LABEL = "dev.devling"
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -21,7 +21,7 @@ def unload(service: str) -> None:
 
 
 def restart_mcp(domain: str) -> None:
-    label = "dev.simple-pet.mcp"
+    label = "dev.devling.mcp"
     plist = Path.home() / "Library/LaunchAgents" / f"{label}.plist"
     if plist.is_file():
         launchctl("kickstart", "-k", f"{domain}/{label}")
@@ -38,7 +38,7 @@ def install(domain: str, service: str, plist: Path) -> None:
         if not path.is_file():
             raise SystemExit(f"Missing {path}. Follow the README quick start first.")
 
-    logs = Path.home() / "Library/Logs/Simple Pet"
+    logs = Path.home() / "Library/Logs/Devling"
     logs.mkdir(parents=True, exist_ok=True)
     plist.parent.mkdir(parents=True, exist_ok=True)
     payload = plistlib.dumps(
@@ -65,7 +65,7 @@ def install(domain: str, service: str, plist: Path) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Manage the Simple Pet LaunchAgent")
+    parser = argparse.ArgumentParser(description="Manage the Devling LaunchAgent")
     parser.add_argument("action", choices=("install", "uninstall", "restart", "status"))
     args = parser.parse_args()
     domain = f"gui/{os.getuid()}"

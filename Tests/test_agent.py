@@ -71,7 +71,7 @@ def test_daemon_start_restarts_installed_mcp(
     agents = home / "Library/LaunchAgents"
     agents.mkdir(parents=True)
     if mcp_installed:
-        (agents / "dev.simple-pet.mcp.plist").touch()
+        (agents / "dev.devling.mcp.plist").touch()
     with (
         patch.object(Path, "home", return_value=home),
         patch("os.getuid", return_value=501),
@@ -80,7 +80,7 @@ def test_daemon_start_restarts_installed_mcp(
     ):
         run.return_value = subprocess.CompletedProcess([], 0)
         agent["main"]()
-    daemon = "gui/501/dev.simple-pet"
+    daemon = "gui/501/dev.devling"
     expected = (
         [
             ["/bin/launchctl", "print", daemon],
@@ -90,7 +90,7 @@ def test_daemon_start_restarts_installed_mcp(
                 "/bin/launchctl",
                 "bootstrap",
                 "gui/501",
-                str(agents / "dev.simple-pet.plist"),
+                str(agents / "dev.devling.plist"),
             ],
         ]
         if action == "install"
@@ -98,7 +98,7 @@ def test_daemon_start_restarts_installed_mcp(
     )
     if mcp_installed:
         expected.append(
-            ["/bin/launchctl", "kickstart", "-k", "gui/501/dev.simple-pet.mcp"]
+            ["/bin/launchctl", "kickstart", "-k", "gui/501/dev.devling.mcp"]
         )
     assert [call.args[0] for call in run.call_args_list] == expected
     assert all(

@@ -825,7 +825,7 @@ wheels = [
 ]
 
 [[package]]
-name = "simple-pet"
+name = "devling-assistant"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

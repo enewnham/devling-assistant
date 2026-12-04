@@ -9,7 +9,7 @@ from pathlib import Path
 
 from pet_daemon.tunnel import prepare_policy
 
-LABEL = "dev.simple-pet.tunnel"
+LABEL = "dev.devling.tunnel"
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -35,7 +35,7 @@ def install(domain: str, service: str, plist: Path, hostname: str) -> None:
     if not python.is_file():
         raise SystemExit("Run make setup before installing the tunnel.")
     prepare_policy(ROOT)
-    logs = Path.home() / "Library/Logs/Simple Pet"
+    logs = Path.home() / "Library/Logs/Devling"
     logs.mkdir(parents=True, exist_ok=True)
     plist.parent.mkdir(parents=True, exist_ok=True)
     payload = plistlib.dumps(
@@ -118,7 +118,7 @@ def hostname(value: str) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Manage the Simple Pet tunnel LaunchAgent"
+        description="Manage the Devling tunnel LaunchAgent"
     )
     parser.add_argument(
         "action", choices=("install", "uninstall", "restart", "status", "run")

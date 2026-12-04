@@ -540,7 +540,7 @@ def create_server(
     live = CompanionSessions(context)
 
     server = MCPServer(
-        "simple-pet",
+        "devling",
         token_verifier=token_verifier,
         auth=auth,
         instructions=(

@@ -1,6 +1,6 @@
 ---
 name: code-style
-description: Apply Simple Pet's code conventions when implementing, refactoring, or reviewing Python, Swift, or integration scripts. Use for choices about naming, representation, decomposition, state, boundaries, and effects.
+description: Apply Devling's code conventions when implementing, refactoring, or reviewing Python, Swift, or integration scripts. Use for choices about naming, representation, decomposition, state, boundaries, and effects.
 ---
 
 # Code style
