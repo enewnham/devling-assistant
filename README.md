@@ -35,8 +35,7 @@ make install-agent
 ```
 
 Use `make restart-agent` after changing configuration and `make uninstall-agent`
-to stop the pet and remove it from login startup. The agent restarts after any exit,
-so `make uninstall-agent` is the only way to stop it.
+to stop the pet and remove it from login startup.
 
 Edit `pet.config.json` to customize the pet's voice and
 settings, then restart. If you imported a pack with a different name, set `pet_dir`

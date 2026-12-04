@@ -48,7 +48,7 @@ def install(domain: str, service: str, plist: Path) -> None:
             "WorkingDirectory": str(ROOT),
             "EnvironmentVariables": {"PATH": os.environ["PATH"]},
             "RunAtLoad": True,
-            "KeepAlive": True,
+            "KeepAlive": {"SuccessfulExit": False},
             "LimitLoadToSessionType": "Aqua",
             "ThrottleInterval": 10,
             "StandardOutPath": str(logs / "stdout.log"),
