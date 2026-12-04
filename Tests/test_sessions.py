@@ -186,12 +186,12 @@ class SessionsTests(unittest.TestCase):
         self.event("tool_start", call="edit", tool="Edit", turn="turn-1")
         self.event("tool_start", call="test", tool="cargo test", turn="turn-1")
         self.event("tool_start", source="codex", call="build", tool="cargo build")
-        self.event("tool_start", source="cursor", call="lint", tool="lint")
+        self.event("tool_start", source="grok", call="lint", tool="lint")
         self.assertEqual(len(self.sessions.by_id), 3)
         self.assertTrue(self.sessions.is_working)
         self.event("tool_done", call="edit")
         self.event("tool_done", source="codex", call="build")
-        self.event("tool_done", source="cursor", call="lint")
+        self.event("tool_done", source="grok", call="lint")
         self.assertTrue(self.sessions.is_working)
         self.event("tool_done", call="test")
         self.assertTrue(self.sessions.is_working)
@@ -202,7 +202,7 @@ class SessionsTests(unittest.TestCase):
         self.event("turn_done")
         self.event("turn_done", source="codex")
         self.assertTrue(self.sessions.is_working)
-        self.event("turn_done", source="cursor")
+        self.event("turn_done", source="grok")
         self.assertFalse(self.sessions.is_working)
         self.assertEqual(self.sessions.activity().activity, "idle")
 
@@ -914,7 +914,7 @@ class SessionsTests(unittest.TestCase):
         self.event("subagent_start", session="grandchild", parent="child")
         self.event("tool_start", session="grandchild", call="test", tool="test")
         self.event(
-            "tool_start", session="other", source="cursor", call="build", tool="build"
+            "tool_start", session="other", source="grok", call="build", tool="build"
         )
         result = self.event("interrupt")
         self.assertFalse(require(result).convergence)
@@ -926,8 +926,8 @@ class SessionsTests(unittest.TestCase):
         ]:
             self.assertEqual(self.sessions.by_id[key].outcome, "cancelled")
             self.assertFalse(self.sessions.by_id[key].calls)
-        self.event("tool_done", session="other", source="cursor", call="build")
-        result = self.event("turn_done", session="other", source="cursor")
+        self.event("tool_done", session="other", source="grok", call="build")
+        result = self.event("turn_done", session="other", source="grok")
         self.assertTrue(require(result).convergence)
         self.assertFalse(self.sessions.has_successful_convergence)
 

@@ -265,7 +265,7 @@ class NotifyTests(unittest.TestCase):
         for source, event, identity in (
             ("claude", "UserPromptSubmit", {"session_id": "worker"}),
             ("codex", "UserPromptSubmit", {"session_id": "worker"}),
-            ("cursor", "beforeSubmitPrompt", {"conversation_id": "worker"}),
+            ("grok", "UserPromptSubmit", {"session_id": "worker"}),
         ):
             with self.subTest(source=source):
                 prompt = (
@@ -876,109 +876,91 @@ class NotifyTests(unittest.TestCase):
         self.assertEqual(packet["outcome"], "error")
         self.assertNotIn("Widget", json.dumps(packet))
 
-    def test_cursor_subagent_aliases_link_child_tools(self) -> None:
+    def test_grok_subagent_events_link_the_child_session(self) -> None:
         sessions = Sessions(time.monotonic)
         self.run_hook(
-            "cursor",
-            "subagentStart",
+            "grok",
+            "SubagentStart",
             {
-                "conversation_id": "parent",
-                "subagent_id": "agent",
-                "child_conversation_id": "child",
-                "tool_call_id": "spawn-call",
-            },
-        )
-        packet = self.receive()
-        self.assertEqual(packet["session"], "child")
-        self.assertEqual(packet["parent"], "parent")
-        self.assertEqual(packet["aliases"], ["agent", "child"])
-        self.assertEqual(packet["parent_call"], "spawn-call")
-        self.assertIsNotNone(sessions.handle(packet))
-        self.run_hook(
-            "cursor",
-            "preToolUse",
-            {
-                "conversation_id": "child",
-                "generation_id": "generation",
-                "tool_use_id": "nested-call",
-                "parent_tool_call_id": "spawn-call",
-                "tool_name": "Shell",
+                "session_id": "parent",
+                "promptId": "parent-turn",
+                "subagentId": "child",
+                "subagentType": "general-purpose",
+                "description": "Read a.txt contents",
             },
         )
         packet = self.receive()
         self.assertEqual(
-            (packet["session"], packet["turn"], packet["call"], packet["parent_call"]),
-            ("child", "generation", "nested-call", "spawn-call"),
+            (packet["session"], packet["parent"], packet["goal"]),
+            ("child", "parent", "Read a.txt contents"),
         )
+        self.assertNotIn("turn", packet)
         self.assertIsNotNone(sessions.handle(packet))
+        for event in ("PreToolUse", "PostToolUse"):
+            self.run_hook(
+                "grok",
+                event,
+                {
+                    "session_id": "child",
+                    "subagentType": "general-purpose",
+                    "tool_use_id": "nested-call",
+                    "tool_name": "read_file",
+                    "tool_input": {"target_file": "/work/a.txt"},
+                    "tool_response": {"type": "ReadFile"},
+                },
+            )
+            packet = self.receive()
+            self.assertEqual(
+                (packet["session"], packet["call"], packet["tool"]),
+                ("child", "nested-call", "/work/a.txt"),
+            )
+            self.assertIsNotNone(sessions.handle(packet))
         self.run_hook(
-            "cursor",
-            "postToolUse",
+            "grok",
+            "SubagentStop",
             {
-                "conversation_id": "agent",
-                "generation_id": "generation",
-                "tool_use_id": "nested-call",
+                "session_id": "child",
+                "subagentId": "child",
+                "promptId": "child-turn",
+                "last_assistant_message": "hi",
             },
         )
-        self.assertIsNotNone(sessions.handle(self.receive()))
+        packet = self.receive()
         self.assertEqual(
-            set(sessions.by_id),
-            {SessionIdentity(source=SessionSource.CURSOR, native_id="child")},
+            (packet["event"], packet["outcome"], packet["progress"]),
+            ("subagent_done", "success", "hi"),
         )
+        self.assertNotIn("parent", packet)
+        self.assertIsNotNone(sessions.handle(packet))
         child = sessions.by_id[
-            SessionIdentity(source=SessionSource.CURSOR, native_id="child")
+            SessionIdentity(source=SessionSource.GROK, native_id="child")
         ]
         self.assertEqual(
             child.parent,
-            SessionIdentity(source=SessionSource.CURSOR, native_id="parent"),
+            SessionIdentity(source=SessionSource.GROK, native_id="parent"),
         )
-        self.assertEqual(child.turn, "generation")
         self.assertFalse(child.calls)
 
-    def test_cursor_tool_output_and_subagent_summary_update_context(self) -> None:
-        self.run_hook(
-            "cursor",
-            "postToolUse",
-            {
-                "conversation_id": "worker",
-                "tool_use_id": "call",
-                "tool_output": json.dumps(
-                    {"exitCode": 0, "stdout": "All tests passed"}
-                ),
-            },
-        )
-        self.assertNotIn("progress", self.receive())
-        self.run_hook(
-            "cursor",
-            "subagentStart",
-            {
-                "conversation_id": "parent",
-                "subagent_id": "child",
-                "task": "Explore authentication",
-                "tool_call_id": "spawn",
-            },
-        )
-        self.assertEqual(self.receive()["goal"], "Explore authentication")
-        self.run_hook(
-            "cursor",
-            "subagentStop",
-            {
-                "conversation_id": "parent",
-                "subagent_id": "child",
-                "status": "error",
-                "summary": "Authentication tests failed",
-            },
-        )
-        packet = self.receive()
-        self.assertEqual(
-            (packet["event"], packet["outcome"]), ("subagent_done", "error")
-        )
-        self.assertEqual(packet["progress"], "Authentication tests failed")
+    def test_grok_shell_exit_code_marks_tool_errors(self) -> None:
+        for code, event in ((0, "tool_done"), (1, "tool_error")):
+            self.run_hook(
+                "grok",
+                "PostToolUse",
+                {
+                    "session_id": "worker",
+                    "tool_use_id": "call",
+                    "tool_name": "run_terminal_command",
+                    "tool_response": {"type": "Bash", "exit_code": code},
+                },
+            )
+            packet = self.receive()
+            self.assertEqual(packet["event"], event)
+            self.assertNotIn("progress", packet)
 
     def test_interrupted_tools_finish_without_an_error_alert(self) -> None:
         for source, event, key in (
             ("claude", "PostToolUseFailure", "session_id"),
-            ("cursor", "postToolUseFailure", "conversation_id"),
+            ("grok", "PostToolUseFailure", "session_id"),
         ):
             self.run_hook(
                 source,
@@ -990,24 +972,29 @@ class NotifyTests(unittest.TestCase):
                 (packet["event"], packet["outcome"]), ("tool_done", "cancelled")
             )
 
-    def test_cursor_stop_distinguishes_failure_and_cancellation(self) -> None:
-        for status, event, outcome in (
-            ("completed", "turn_done", "success"),
-            ("error", "turn_error", "error"),
-            ("aborted", "interrupt", "cancelled"),
+    def test_grok_turn_endings_distinguish_failure_and_cancellation(self) -> None:
+        for event, payload, kind, outcome in (
+            ("Stop", {"reason": "end_turn"}, "turn_done", "success"),
+            ("StopFailure", {"error": "rate_limit"}, "turn_error", "error"),
+            ("StopCancelled", {"reason": "user_interrupt"}, "interrupt", "cancelled"),
         ):
             result = self.run_hook(
-                "cursor", "stop", {"conversation_id": "worker", "status": status}
+                "grok", event, {"session_id": "worker", "promptId": "turn", **payload}
             )
             self.assertEqual(json.loads(result.stdout), {})
             packet = self.receive()
-            self.assertEqual((packet["event"], packet["outcome"]), (event, outcome))
+            self.assertEqual((packet["event"], packet["outcome"]), (kind, outcome))
+            self.assertEqual(packet["turn"], "turn")
+
+    def test_grok_session_close_stop_is_not_a_turn(self) -> None:
+        self.run_hook("grok", "Stop", {"session_id": "worker", "reason": "shutdown"})
+        self.assert_quiet()
 
     def test_waiting_input_keeps_tool_identity_without_starting_work(self) -> None:
         for source, event, session_key in (
             ("claude", "PreToolUse", "session_id"),
             ("codex", "PreToolUse", "session_id"),
-            ("cursor", "preToolUse", "conversation_id"),
+            ("grok", "PreToolUse", "session_id"),
         ):
             self.run_hook(
                 source,
@@ -1021,32 +1008,17 @@ class NotifyTests(unittest.TestCase):
             packet = self.receive()
             self.assertEqual((packet["event"], packet["call"]), ("waiting", "question"))
 
-    def test_imported_claude_hooks_do_not_duplicate_cursor_events(self) -> None:
-        self.run_hook(
-            "claude", "PreToolUse", {"session_id": "worker", "cursor_version": "2.0"}
-        )
-        self.assert_quiet()
-
     def test_invalid_payloads_do_not_affect_agent_decisions(self) -> None:
         for raw in ("bad json", "[]", "{}"):
             result = self.run_hook("claude", "PreToolUse", raw=raw)
             self.assertEqual((result.returncode, json.loads(result.stdout)), (0, {}))
         self.assert_quiet()
 
-    def test_cursor_prompt_response_allows_submission(self) -> None:
-        result = self.run_hook(
-            "cursor",
-            "beforeSubmitPrompt",
-            {"conversation_id": "worker", "prompt": "goal"},
-        )
-        self.assertEqual(json.loads(result.stdout), {"continue": True})
-        self.assertEqual(self.receive()["goal"], "goal")
-
     def test_examples_use_supported_native_events(self) -> None:
         for source, filename in (
             ("claude", "claude-settings.json"),
             ("codex", "codex-hooks.json"),
-            ("cursor", "cursor-hooks.json"),
+            ("grok", "grok-hooks.json"),
         ):
             config = json.loads((ROOT / "examples" / filename).read_text())
             self.assertEqual(set(config["hooks"]), set(EVENTS[source]))
@@ -1155,12 +1127,12 @@ class HookTranslationTests(unittest.TestCase):
                 WaitingKind.QUESTION,
             ),
             (
-                "cursor",
-                "preToolUse",
+                "grok",
+                "PreToolUse",
                 {
-                    "conversation_id": "worker",
-                    "tool_name": "RequestUserInput",
-                    "tool_input": {"questions": [{"title": "Which parser?"}]},
+                    "session_id": "worker",
+                    "tool_name": "ask_user_question",
+                    "tool_input": {"questions": [{"question": "Which parser?"}]},
                 },
                 WaitingKind.QUESTION,
             ),
@@ -1172,19 +1144,14 @@ class HookTranslationTests(unittest.TestCase):
                 self.assertIs(hook.event, HookEventKind.WAITING)
                 self.assertIs(hook.waiting_kind, kind)
                 self.assertEqual(normalize_hook(hook.packet()), hook)
-                if source == "cursor":
+                if source == "grok":
                     self.assertEqual(hook.progress, "Which parser?")
 
     def test_adapter_keeps_empty_intent_distinct_from_absent_goal(self) -> None:
         for source, intent, start, identity in (
             ("claude", "UserPromptSubmit", "SessionStart", {"session_id": "worker"}),
             ("codex", "UserPromptSubmit", "SessionStart", {"session_id": "worker"}),
-            (
-                "cursor",
-                "beforeSubmitPrompt",
-                "sessionStart",
-                {"conversation_id": "worker"},
-            ),
+            ("grok", "UserPromptSubmit", "SessionStart", {"session_id": "worker"}),
         ):
             with self.subTest(source=source):
                 empty = require(update(source, intent, {**identity, "prompt": ""}))

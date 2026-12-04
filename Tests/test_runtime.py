@@ -1216,9 +1216,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.entered.wait(), 10)
         self.event("tool_start", call="build", tool="cargo build", manual=True)
         await self.packet(lambda packet: packet.get("state") == "working")
-        self.event(
-            "tool_start", session="two", source="cursor", call="lint", tool="lint"
-        )
+        self.event("tool_start", session="two", source="grok", call="lint", tool="lint")
         await self.wait_for(lambda: len(self.daemon.application.sessions.by_id) == 2)
         self.event("tool_done", call="build", manual=True)
         await self.wait_for(
@@ -1229,16 +1227,16 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
             )
         )
         self.assertTrue(self.daemon.application.sessions.is_working)
-        self.event("tool_done", session="two", source="cursor", call="lint")
+        self.event("tool_done", session="two", source="grok", call="lint")
         await self.wait_for(
             lambda: (
                 not self.daemon.application.sessions.by_id[
-                    SessionIdentity(source=SessionSource.CURSOR, native_id="two")
+                    SessionIdentity(source=SessionSource.GROK, native_id="two")
                 ].calls
             )
         )
         self.assertEqual(self.daemon.application.agent_activity.activity(), "working")
-        self.event("turn_done", session="two", source="cursor")
+        self.event("turn_done", session="two", source="grok")
         await self.packet(lambda packet: packet.get("state") == "idle")
         self.release.set()
         speech = await self.packet(lambda packet: "text" in packet)
@@ -2235,7 +2233,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.event(
             "tool_start",
             session="two",
-            source="cursor",
+            source="grok",
             call="build",
             tool="cargo build",
         )
@@ -2281,17 +2279,17 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.use_live_owner()
         self.event("tool_start", source="codex", call="checks", tool="pytest")
         self.event(
-            "tool_start", session="two", source="cursor", call="build", tool="build"
+            "tool_start", session="two", source="grok", call="build", tool="build"
         )
         await self.wait_for(lambda: len(self.daemon.application.sessions.by_id) == 2)
         self.now += 299
         self.event(
-            "progress", session="two", source="cursor", progress="Build progressing"
+            "progress", session="two", source="grok", progress="Build progressing"
         )
         await self.wait_for(
             lambda: (
                 self.daemon.application.sessions.by_id[
-                    SessionIdentity(source=SessionSource.CURSOR, native_id="two")
+                    SessionIdentity(source=SessionSource.GROK, native_id="two")
                 ].progress
                 == "Build progressing"
             )
@@ -2312,13 +2310,13 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("other_sessions", snapshot)
         self.assertTrue(
             self.daemon.application.sessions.by_id[
-                SessionIdentity(source=SessionSource.CURSOR, native_id="two")
+                SessionIdentity(source=SessionSource.GROK, native_id="two")
             ].active
         )
         self.assertIn("5 minutes", snapshot)
         self.now += 299
         self.event(
-            "progress", session="two", source="cursor", progress="Build continuing"
+            "progress", session="two", source="grok", progress="Build continuing"
         )
         await self.wait_for(lambda: self.daemon.application.next_prune > self.now)
         self.assertEqual(len(self.requests), 1)
@@ -2390,19 +2388,19 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
             progress="Choose a strategy",
         )
         self.event(
-            "tool_start", session="two", source="cursor", call="build", tool="build"
+            "tool_start", session="two", source="grok", call="build", tool="build"
         )
         await self.wait_for(lambda: len(self.daemon.application.sessions.by_id) == 2)
         await asyncio.wait_for(self.entered.wait(), 10)
 
         self.now += 30
         self.event(
-            "progress", session="two", source="cursor", progress="Building modules"
+            "progress", session="two", source="grok", progress="Building modules"
         )
         await self.wait_for(
             lambda: (
                 self.daemon.application.sessions.by_id[
-                    SessionIdentity(source=SessionSource.CURSOR, native_id="two")
+                    SessionIdentity(source=SessionSource.GROK, native_id="two")
                 ].progress
                 == "Building modules"
             )

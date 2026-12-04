@@ -1,142 +1,171 @@
 import asyncio
+import ctypes
+import errno
 import os
-import shlex
-import subprocess
+import struct
 import time
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..domain import ProcessStatus, SessionSource
 from ..runtime import ProcessIdentity
 
-type ProcessRow = tuple[ProcessIdentity, int, str, str]
+# Read processes through libproc and sysctl; harness sandboxes refuse to run the setuid ps.
+_LIBPROC = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+_LIBC = ctypes.CDLL("/usr/lib/libc.dylib", use_errno=True)
+_PROC_PIDTBSDINFO = 3
+_PROC_PIDPATHINFO_MAXSIZE = 4096
+_ZOMBIE = 5
+_CTL_KERN = 1
+_KERN_PROCARGS2 = 49
+_ARGUMENTS_LIMIT = 1 << 20
+GROK_HOSTS = frozenset({"agent-host", "ah", "host-server", "leader", "worker"})
 
 
-def _parse_process(line: str) -> ProcessRow | None:
-    fields = line.strip().split(None, 8)
-    if len(fields) != 9:
-        return None
-    try:
-        pid, parent = int(fields[0]), int(fields[1])
-    except ValueError:
-        return None
-    started = " ".join(fields[2:7])
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-        started = stat[19]
-    except OSError, IndexError:
-        pass
-    return ProcessIdentity(pid=pid, started=started), parent, fields[7], fields[8]
+class _BSDInfo(ctypes.Structure):
+    _fields_ = [
+        ("flags", ctypes.c_uint32),
+        ("status", ctypes.c_uint32),
+        ("xstatus", ctypes.c_uint32),
+        ("pid", ctypes.c_uint32),
+        ("ppid", ctypes.c_uint32),
+        ("ids", ctypes.c_uint32 * 6),
+        ("rfu", ctypes.c_uint32),
+        ("comm", ctypes.c_char * 16),
+        ("name", ctypes.c_char * 32),
+        ("counts", ctypes.c_uint32 * 5),
+        ("nice", ctypes.c_int32),
+        ("start_seconds", ctypes.c_uint64),
+        ("start_microseconds", ctypes.c_uint64),
+    ]
 
 
-def _processes(pid: int | None = None) -> dict[int, ProcessRow]:
-    args = (
-        ["ps", "-ww", "-axo", "pid=,ppid=,lstart=,stat=,command="]
-        if pid is None
-        else ["ps", "-ww", "-p", str(pid), "-o", "pid=,ppid=,lstart=,stat=,command="]
+@dataclass(frozen=True)
+class ProcessRecord:
+    identity: ProcessIdentity
+    parent: int
+    is_zombie: bool
+    executable: Path | None
+    argv: tuple[str, ...]
+
+
+def _executable(pid: int) -> Path | None:
+    buffer = ctypes.create_string_buffer(_PROC_PIDPATHINFO_MAXSIZE)
+    size = _LIBPROC.proc_pidpath(pid, buffer, _PROC_PIDPATHINFO_MAXSIZE)
+    return Path(os.fsdecode(buffer.value)) if size > 0 else None
+
+
+def _arguments(pid: int) -> tuple[str, ...]:
+    mib = (ctypes.c_int * 3)(_CTL_KERN, _KERN_PROCARGS2, pid)
+    buffer = ctypes.create_string_buffer(_ARGUMENTS_LIMIT)
+    size = ctypes.c_size_t(_ARGUMENTS_LIMIT)
+    if _LIBC.sysctl(mib, 3, buffer, ctypes.byref(size), None, 0) != 0:
+        return ()
+    data = buffer.raw[: size.value]
+    (count,) = struct.unpack_from("i", data)
+    # Skip the executable path and its padding before argv.
+    fields = [field for field in data[4:].split(b"\0")[1:] if field]
+    return tuple(os.fsdecode(field) for field in fields[:count])
+
+
+def _process(pid: int) -> ProcessRecord | None:
+    info = _BSDInfo()
+    size = _LIBPROC.proc_pidinfo(
+        pid, _PROC_PIDTBSDINFO, 0, ctypes.byref(info), ctypes.sizeof(info)
     )
-    result = subprocess.run(
-        args,
-        capture_output=True,
-        text=True,
-        timeout=2,
-        check=False,
-        env={**os.environ, "LC_ALL": "C"},
+    if size != ctypes.sizeof(info):
+        code = ctypes.get_errno()
+        if code == errno.ESRCH:
+            return None
+        raise OSError(code, os.strerror(code))
+    started = f"{info.start_seconds}.{info.start_microseconds:06d}"
+    return ProcessRecord(
+        identity=ProcessIdentity(pid=pid, started=started),
+        parent=info.ppid,
+        is_zombie=info.status == _ZOMBIE,
+        executable=_executable(pid),
+        argv=_arguments(pid),
     )
-    if result.returncode not in (0, 1) or (result.returncode and result.stderr.strip()):
-        raise OSError("Process query failed")
-    rows: dict[int, ProcessRow] = {}
-    for line in result.stdout.splitlines():
-        row = _parse_process(line)
-        if row is None:
-            raise OSError("Process query returned unreadable identities")
-        rows[row[0].pid] = row
-    return rows
 
 
-def _is_cursor_cli(argv: list[str]) -> bool:
-    executable = Path(argv[0])
-    if executable.name == "cursor-agent":
-        return True
-    if executable.name == "agent":
-        return executable.resolve().name == "cursor-agent"
-    if executable.name != "node":
+def _ancestors(pid: int) -> list[ProcessRecord]:
+    ancestors: list[ProcessRecord] = []
+    current = pid
+    while current > 0 and len(ancestors) < 32:
+        try:
+            record = _process(current)
+        except PermissionError:
+            # Stop at another user's process, such as login; owners run as the user.
+            break
+        if record is None or record in ancestors:
+            break
+        ancestors.append(record)
+        current = record.parent
+    return ancestors
+
+
+def _is_grok(record: ProcessRecord) -> bool:
+    executable = record.executable
+    return (
+        executable is not None
+        and executable.name.startswith("agent-host-")
+        and executable.parent.name == "downloads"
+        and executable.parent.parent.name == ".grok"
+        and GROK_HOSTS.isdisjoint(record.argv[1:])
+    )
+
+
+def _is_owner(source: SessionSource, record: ProcessRecord) -> bool:
+    if source == SessionSource.GROK:
+        return _is_grok(record)
+    if source not in (SessionSource.CLAUDE, SessionSource.CODEX) or not record.argv:
         return False
-    script = next(
-        (Path(value) for value in argv[1:] if not value.startswith("-")), None
-    )
-    return bool(
-        script
-        and script.name == "index.js"
-        and script.parent == executable.parent
-        and script.parent.name == "dist-package"
-        and "cursor-cli" in script.parts
-    )
+    if Path(record.argv[0]).name != source:
+        return False
+    return source != SessionSource.CODEX or "app-server" not in record.argv[1:]
 
 
 def discover_owner(
     source: SessionSource, pid: int | None = None
 ) -> ProcessIdentity | None:
     try:
-        rows = _processes()
-    except OSError, subprocess.SubprocessError:
+        ancestors = _ancestors(os.getppid() if pid is None else pid)
+    except OSError:
         return None
-    current = os.getppid() if pid is None else pid
-    ancestors = []
-    visited = set()
-    while current in rows and current not in visited and len(ancestors) < 32:
-        visited.add(current)
-        row = rows[current]
-        ancestors.append(row)
-        current = row[1]
+    live = [record for record in ancestors if not record.is_zombie]
     explicit = os.environ.get("PET_OWNER_PID")
     started = os.environ.get("PET_OWNER_STARTED")
     if explicit and started:
-        for identity, _, state, _ in ancestors:
+        for record in live:
             if (
-                str(identity.pid) == explicit
-                and identity.started == started
-                and "Z" not in state
+                str(record.identity.pid) == explicit
+                and record.identity.started == started
             ):
-                return identity
-    for identity, _, state, command in ancestors:
-        if "Z" in state:
-            continue
-        try:
-            argv = shlex.split(command)
-        except ValueError:
-            continue
-        if not argv:
-            continue
-        executable = Path(argv[0]).name
-        if source == SessionSource.CURSOR and _is_cursor_cli(argv):
-            return identity
-        if (
-            source in (SessionSource.CLAUDE, SessionSource.CODEX)
-            and executable == source
-        ):
-            if source == SessionSource.CODEX and "app-server" in argv[1:]:
-                continue
-            return identity
-    return None
+                return record.identity
+    return next((record.identity for record in live if _is_owner(source, record)), None)
 
 
 def process_identity(pid: int) -> ProcessIdentity | None:
     try:
-        row = _processes(pid).get(pid)
-    except OSError, subprocess.SubprocessError:
+        record = _process(pid)
+    except OSError:
         return None
-    return row[0] if row and "Z" not in row[2] else None
+    return record.identity if record and not record.is_zombie else None
 
 
 def probe(identity: ProcessIdentity) -> ProcessStatus:
     try:
-        row = _processes(identity.pid).get(identity.pid)
-    except OSError, subprocess.SubprocessError:
+        record = _process(identity.pid)
+    except PermissionError:
+        return ProcessStatus.REPLACED
+    except OSError:
         return ProcessStatus.UNKNOWN
-    if row is None or "Z" in row[2]:
+    if record is None or record.is_zombie:
         return ProcessStatus.EXITED
-    return ProcessStatus.ALIVE if row[0] == identity else ProcessStatus.REPLACED
+    return (
+        ProcessStatus.ALIVE if record.identity == identity else ProcessStatus.REPLACED
+    )
 
 
 class ProcessTracker:

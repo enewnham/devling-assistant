@@ -73,7 +73,16 @@ def is_file_mutating(command: str) -> bool:
 
 def activity(tool: str, name: str = "") -> Activity:
     tool_name = (name or tool).lower().rsplit("__", 1)[-1].rsplit(".", 1)[-1]
-    if tool_name in ("read", "read_file", "readfile", "grep", "find", "search", "glob"):
+    if tool_name in (
+        "read",
+        "read_file",
+        "readfile",
+        "grep",
+        "find",
+        "search",
+        "glob",
+        "list_dir",
+    ):
         return Activity.INVESTIGATING
     if tool_name in (
         "edit",
@@ -84,6 +93,8 @@ def activity(tool: str, name: str = "") -> Activity:
         "writefile",
         "apply_patch",
         "multiedit",
+        "search_replace",
+        "hashline_edit",
     ):
         return Activity.EDITING
     if is_file_mutating(tool):

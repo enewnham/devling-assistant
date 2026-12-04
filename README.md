@@ -60,9 +60,9 @@ Merge the hooks from the matching example into your coding tool configuration, p
 | --- | --- | --- |
 | Claude Code | [claude-settings.json](examples/claude-settings.json) | `~/.claude/settings.json` |
 | Codex | [codex-hooks.json](examples/codex-hooks.json) | `~/.codex/hooks.json` |
-| Cursor CLI | [cursor-hooks.json](examples/cursor-hooks.json) | `~/.cursor/hooks.json` |
+| Grok Build | [grok-hooks.json](examples/grok-hooks.json) | A new file in `~/.grok/hooks/`, such as `devling.json` |
 
-If the coding tool cannot find `pet-hook` through PATH, replace it in the hook commands with the absolute path to `scripts/pet-hook`. In Codex, review and trust the definitions through `/hooks`.
+If the coding tool cannot find `pet-hook` through PATH, replace it in the hook commands with the absolute path to `scripts/pet-hook`. In Codex, review and trust the definitions through `/hooks`. Grok also runs Claude Code's hooks by default, so set `[compat.claude] hooks = false` in `~/.grok/config.toml` to keep Grok sessions from reporting twice.
 
 For commands outside a coding tool, use the wrapper:
 

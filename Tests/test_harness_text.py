@@ -99,7 +99,7 @@ class HarnessTextTests(unittest.TestCase):
         text = (FIXTURES / "claude-handback.txt").read_text()
         for source in (
             SessionSource.CODEX,
-            SessionSource.CURSOR,
+            SessionSource.GROK,
             SessionSource.COMMAND,
         ):
             with self.subTest(source=source):

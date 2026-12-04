@@ -1,14 +1,16 @@
 import asyncio
+import contextlib
 import os
-import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from pet_daemon.domain import ProcessStatus, SessionSource
 from pet_daemon.identity import SessionIdentity
 from pet_daemon.sessions.processes import (
     ProcessIdentity,
+    ProcessRecord,
     ProcessTracker,
     discover_owner,
     probe,
@@ -18,13 +20,27 @@ from pet_daemon.sessions.tracking import Sessions, SessionUpdate
 
 
 class ProcessTests(unittest.IsolatedAsyncioTestCase):
-    def test_system_process_identity_is_observable_and_rejected_as_hook_owner(
+    def test_other_users_processes_are_unobservable_and_rejected_as_owners(
         self,
     ) -> None:
-        identity = process_identity(1)
-        assert identity is not None
-        self.assertEqual(identity.pid, 1)
-        self.assertIsNone(ProcessIdentity.parse(identity.packet()))
+        self.assertIsNone(process_identity(1))
+        system = ProcessIdentity(pid=1, started="0.000000")
+        self.assertIsNone(ProcessIdentity.parse(system.packet()))
+        self.assertEqual(probe(system), "replaced")
+
+    async def test_zombie_owner_counts_as_exited(self) -> None:
+        child = await asyncio.create_subprocess_exec(sys.executable, "-c", "pass")
+        owner = process_identity(child.pid)
+        assert owner is not None
+        try:
+            for _ in range(100):
+                if probe(owner) == "exited":
+                    break
+                await asyncio.sleep(0.05)
+            self.assertEqual(probe(owner), "exited")
+            self.assertIsNone(process_identity(child.pid))
+        finally:
+            await child.wait()
 
     async def test_exited_owner_retires_work_without_an_exit_hook(self) -> None:
         child = await asyncio.create_subprocess_exec(
@@ -108,8 +124,8 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
             }
         )
         with patch(
-            "pet_daemon.sessions.processes.subprocess.run",
-            side_effect=subprocess.TimeoutExpired("ps", 2),
+            "pet_daemon.sessions.processes._process",
+            side_effect=OSError("process query failed"),
         ):
             results = await ProcessTracker().refresh(sessions.process_owners())
         sessions.apply_process_status(results)
@@ -122,113 +138,72 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
         )
 
     def test_ancestry_crosses_shells_and_ignores_shared_hosts(self) -> None:
-        def row(
-            pid: int, parent: int, command: str
-        ) -> tuple[ProcessIdentity, int, str, str]:
-            return (
-                ProcessIdentity(pid=pid, started=f"started-{pid}"),
-                parent,
-                "S",
-                command,
+        rows = {
+            30: record(30, 20, "sh", "-c", "pet-hook"),
+            20: record(20, 10, "/usr/bin/claude"),
+            10: record(10, 1, "/bin/zsh"),
+        }
+        with ancestry(rows):
+            self.assertEqual(
+                discover_owner(SessionSource.CLAUDE, pid=30), rows[20].identity
+            )
+            self.assertIsNone(discover_owner(SessionSource.GROK, pid=30))
+            rows[20] = record(20, 10, "/usr/bin/codex", "app-server")
+            self.assertIsNone(discover_owner(SessionSource.CODEX, pid=30))
+            rows[20] = record(20, 10, "/usr/bin/codex", "exec", "task")
+            self.assertEqual(
+                discover_owner(SessionSource.CODEX, pid=30), rows[20].identity
             )
 
-        rows = {
-            30: row(30, 20, "sh -c pet-hook"),
-            20: row(20, 10, "/usr/bin/claude"),
-            10: row(10, 1, "/bin/zsh"),
-        }
-        with (
-            patch("pet_daemon.sessions.processes._processes", return_value=rows),
-            patch.dict(os.environ, {}, clear=True),
-        ):
-            self.assertEqual(discover_owner(SessionSource.CLAUDE, pid=30), rows[20][0])
-            self.assertIsNone(discover_owner(SessionSource.CURSOR, pid=30))
-            rows[20] = row(20, 10, "/usr/bin/codex app-server")
-            self.assertIsNone(discover_owner(SessionSource.CODEX, pid=30))
-            rows[20] = row(20, 10, "/usr/bin/codex exec task")
-            self.assertEqual(discover_owner(SessionSource.CODEX, pid=30), rows[20][0])
-
-    def test_cursor_owner_crosses_hook_shells_and_uses_the_closest_cli(self) -> None:
-        package = "/opt/homebrew/Caskroom/cursor-cli/2026.10.22-27dcf5f/dist-package"
-        for command in (
-            "/opt/homebrew/bin/cursor-agent --use-system-ca " + package + "/index.js",
-            package + "/node --use-system-ca " + package + "/index.js",
-        ):
-            with self.subTest(command=command):
-                owner = ProcessIdentity(pid=20, started="cursor-start")
+    def test_grok_owner_is_the_closest_interactive_grok_above_its_host_server(
+        self,
+    ) -> None:
+        for name in ("grok", "agent"):
+            with self.subTest(argv0=name):
                 rows = {
-                    30: (
-                        ProcessIdentity(pid=30, started="hook-start"),
+                    40: record(40, 30, "/bin/bash", "pet-hook"),
+                    30: record(
+                        30,
                         25,
-                        "S",
-                        "python pet-hook",
+                        f"/Users/me/.local/bin/{name}",
+                        "host-server",
+                        binary=GROK,
                     ),
-                    25: (
-                        ProcessIdentity(pid=25, started="shell-start"),
-                        20,
-                        "S",
-                        "sh -c pet-hook",
+                    25: record(25, 20, NODE, "xai-grok-agent-host.cjs", binary=NODE),
+                    20: record(
+                        20, 15, f"/Users/me/.local/bin/{name}", "--trust", binary=GROK
                     ),
-                    20: (owner, 10, "S", command),
-                    10: (
-                        ProcessIdentity(pid=10, started="outer-start"),
-                        1,
-                        "S",
-                        "/opt/homebrew/bin/cursor-agent",
-                    ),
+                    15: record(15, 1, f"/Users/me/.local/bin/{name}", binary=GROK),
                 }
-                with (
-                    patch(
-                        "pet_daemon.sessions.processes._processes", return_value=rows
-                    ),
-                    patch.dict(os.environ, {}, clear=True),
-                ):
+                with ancestry(rows):
                     self.assertEqual(
-                        discover_owner(SessionSource.CURSOR, pid=30), owner
+                        discover_owner(SessionSource.GROK, pid=40), rows[20].identity
                     )
-                    self.assertIsNone(discover_owner(SessionSource.CODEX, pid=30))
+                    self.assertIsNone(discover_owner(SessionSource.CLAUDE, pid=40))
 
-    def test_cursor_owner_rejects_shared_hosts_and_zombie_processes(self) -> None:
-        for command, state in (
-            ("node /work/index.js", "S"),
-            ("node /work/index.js --cursor-agent", "S"),
-            (
-                "/usr/local/bin/node /opt/homebrew/Caskroom/cursor-cli/version/dist-package/index.js",
-                "S",
+    def test_grok_owner_rejects_shared_hosts_other_binaries_and_zombies(self) -> None:
+        for row in (
+            record(20, 1, "grok", "host-server", binary=GROK),
+            record(20, 1, "grok", "agent-host", "run", binary=GROK),
+            record(20, 1, "grok", "leader", binary=GROK),
+            record(
+                20, 1, "/opt/homebrew/bin/grok", binary=Path("/opt/homebrew/bin/grok")
             ),
-            ('"/Applications/Cursor.app/Contents/MacOS/Cursor"', "S"),
-            ("/opt/homebrew/bin/cursor-agent", "Z"),
+            record(20, 1, NODE, "xai-grok-agent-host.cjs", binary=NODE),
+            record(20, 1, "grok", binary=GROK, is_zombie=True),
         ):
-            with self.subTest(command=command, state=state):
-                rows = {
-                    30: (
-                        ProcessIdentity(pid=30, started="hook-start"),
-                        20,
-                        "S",
-                        "python pet-hook",
-                    ),
-                    20: (
-                        ProcessIdentity(pid=20, started="host-start"),
-                        1,
-                        state,
-                        command,
-                    ),
-                }
-                with (
-                    patch(
-                        "pet_daemon.sessions.processes._processes", return_value=rows
-                    ),
-                    patch.dict(os.environ, {}, clear=True),
-                ):
-                    self.assertIsNone(discover_owner(SessionSource.CURSOR, pid=30))
+            with self.subTest(row=row):
+                rows = {30: record(30, 20, "python", "pet-hook"), 20: row}
+                with ancestry(rows):
+                    self.assertIsNone(discover_owner(SessionSource.GROK, pid=30))
 
     def test_explicit_wrapper_must_match_a_live_ancestor_identity(self) -> None:
-        owner = ProcessIdentity(pid=20, started="wrapper-start")
         rows = {
-            30: (ProcessIdentity(pid=30, started="hook-start"), 20, "S", "python hook"),
-            20: (owner, 1, "S", "bash examples/pet-run"),
+            30: record(30, 20, "python", "hook"),
+            20: record(20, 1, "bash", "examples/pet-run"),
         }
-        with patch("pet_daemon.sessions.processes._processes", return_value=rows):
+        owner = rows[20].identity
+        with ancestry(rows):
             with patch.dict(
                 os.environ, {"PET_OWNER_PID": "20", "PET_OWNER_STARTED": owner.started}
             ):
@@ -241,6 +216,36 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
                 os.environ, {"PET_OWNER_PID": "40", "PET_OWNER_STARTED": owner.started}
             ):
                 self.assertIsNone(discover_owner(SessionSource.COMMAND, pid=30))
+
+
+GROK = Path("/Users/me/.grok/downloads/agent-host-2.0.9-macos-aarch64")
+NODE = Path("/Users/me/.grok/runtime/build/node/bin/node")
+
+
+def record(
+    pid: int,
+    parent: int,
+    *argv: str | Path,
+    binary: Path | None = None,
+    is_zombie: bool = False,
+) -> ProcessRecord:
+    arguments = tuple(str(argument) for argument in argv)
+    return ProcessRecord(
+        identity=ProcessIdentity(pid=pid, started=f"started-{pid}"),
+        parent=parent,
+        is_zombie=is_zombie,
+        executable=binary or Path(arguments[0]),
+        argv=arguments,
+    )
+
+
+def ancestry(rows: dict[int, ProcessRecord]) -> contextlib.ExitStack:
+    stack = contextlib.ExitStack()
+    stack.enter_context(
+        patch("pet_daemon.sessions.processes._process", side_effect=rows.get)
+    )
+    stack.enter_context(patch.dict(os.environ, {}, clear=True))
+    return stack
 
 
 class FreshnessTests(unittest.TestCase):

@@ -5,7 +5,7 @@ class SessionSource(StrEnum):
     COMMAND = "cli"
     CLAUDE = "claude"
     CODEX = "codex"
-    CURSOR = "cursor"
+    GROK = "grok"
 
 
 class Activity(StrEnum):

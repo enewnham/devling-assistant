@@ -2,7 +2,7 @@ import sqlite3
 
 from .transactions import transaction
 
-SCHEMA_VERSION = 31
+SCHEMA_VERSION = 32
 
 
 MEMORY_SCHEMA = """

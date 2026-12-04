@@ -953,7 +953,7 @@ class HookObservationTests(unittest.TestCase):
         self.assertIsNone(event.outcome)
 
     def test_hook_rejects_invalid_routing_and_event_values(self) -> None:
-        base = {"source": "cursor", "session": "one", "event": "progress"}
+        base = {"source": "grok", "session": "one", "event": "progress"}
         for changes in (
             {"aliases": [""]},
             {"parent_call": 2},

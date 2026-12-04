@@ -322,20 +322,9 @@ class Sessions:
             if target and target != key:
                 key = target
                 routed = True
-        is_cursor_intent = source == SessionSource.CURSOR and (
-            event.event == HookEventKind.INTENT and bool(event.runtime_session)
-        )
-        if is_cursor_intent:
-            # Rebind the launcher without merging saved conversation histories.
-            key = event.subject
-            assert event.runtime_session is not None
-            runtime = SessionIdentity(source=source, native_id=event.runtime_session)
-            previous = self.aliases.get(runtime)
-            if previous is not None and previous != key:
-                del self.aliases[runtime]
         alternate = event.aliases
         matches = [self._key(source, alias) for alias in alternate]
-        if key not in self.by_id and not is_cursor_intent:
+        if key not in self.by_id:
             key = next((match for match in matches if match in self.by_id), key)
         parent = event.parent
         if parent and self._key(source, parent) in {key, *matches}:
