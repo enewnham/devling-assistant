@@ -5,6 +5,145 @@ a private runtime snapshot published by the daemon. Workstream write tools appen
 caller marks to a separate local store. They never change captured evidence, send
 commands to a harness, or change a repository. HTTP and stdio expose the same tools.
 
+## Set up the server
+
+### Local stdio
+
+An external agent can read the pet's captured work through `bin/pet-mcp`, a stdio
+MCP server. Configure your agent to launch the executable using its absolute path:
+
+```json
+{
+  "mcpServers": {
+    "devling": {
+      "command": "/absolute/path/to/devling-assistant/bin/pet-mcp"
+    }
+  }
+}
+```
+
+The server reads the configured local memory database. Keep the daemon running to collect
+agent hooks, reports, and repository observations.
+
+Use `--config /path/to/pet.config.json` to select another configuration, or
+`--memory-file /path/to/pet-memory.sqlite3 --pet manifest-name` to select stored
+records directly.
+
+### Streamable HTTP
+
+Stdio is the default transport. Start Streamable HTTP explicitly:
+
+```sh
+bin/pet-mcp --http --host 127.0.0.1 --port 18765
+```
+
+The endpoint is `http://127.0.0.1:18765/mcp`. The server accepts only loopback bind
+addresses and exposes the same evidence and workstream mark tools. Every MCP request requires
+an `Authorization: Bearer <token>` header. Missing or invalid credentials return
+401. This uses a shared bearer credential, with no interactive OAuth login.
+
+HTTP startup creates `state/pet-mcp.token` with mode `600` if it is missing.
+Existing token files must belong to your user and have exactly those permissions.
+Use `--token-file /private/path/token` to select another file. The default HTTP
+credential grants reads. To enable writes, supply a separate private token file
+with `--write-token-file /private/path/write-token`. The write credential can read
+and write. The server never
+prints the token and disables HTTP access logs. Keep the token in your remote
+client's protected credential field, separate from its endpoint URL. To transfer
+it through the macOS clipboard without printing it:
+
+```sh
+pbcopy < state/pet-mcp.token
+```
+
+To run the HTTP server at login and restart it after failures:
+
+```sh
+make install-mcp-agent
+```
+
+To enable HTTP writes for the LaunchAgent, pass
+`ARGS='--write-token-file /private/path/write-token'` when installing.
+
+The user LaunchAgent is `dev.devling.mcp`. It defaults to `127.0.0.1:18765`.
+Its logs are `~/Library/Logs/Devling/mcp-stdout.log` and `mcp-stderr.log`.
+Use `make restart-mcp-agent`, `make status-mcp-agent`, and
+`make uninstall-mcp-agent` to manage it. Stop a foreground HTTP server before
+installing the agent. To rotate the credential, remove the token file and restart
+the service, then update your remote client's credential.
+
+### Remote access through ngrok
+
+Install and authenticate the [ngrok agent](https://ngrok.com/docs/gateway/endpoints/agent-cli-quickstart),
+then install the persistent tunnel with your ngrok domain:
+
+```sh
+make install-tunnel-agent ARGS='--domain your-domain.ngrok.app'
+```
+
+The user LaunchAgent is `dev.devling.tunnel`. It forwards the configured HTTPS
+endpoint to `http://127.0.0.1:18765`. The domain is stored in its plist and can be
+changed by reinstalling with another `--domain`. The MCP agent runs separately.
+Use `make restart-tunnel-agent`, `make status-tunnel-agent`, and
+`make uninstall-tunnel-agent` to manage the tunnel. Uninstalling retains credentials.
+
+Installation creates `state/pet-mcp-tunnel.secret` and renders
+`state/pet-mcp-ngrok.yml` from [the policy template](../examples/pet-mcp-ngrok.yml).
+Both private files have mode `600` and stay outside version control. The secret
+survives reinstall and restart. Restarting renders the template again. To rotate
+the tunnel secret, remove its file and restart, then update the remote client.
+
+The traffic policy denies requests unless `x-pet-tunnel-key` contains exactly the
+shared secret. It permits only GET, POST, and DELETE on `/mcp` and rewrites the
+upstream Host to `127.0.0.1:18765`. The local MCP server also requires its separate
+bearer token. These rules use ngrok's
+[header variables](https://ngrok.com/docs/gateway/traffic-policy/variables/req),
+[request rules](https://ngrok.com/docs/gateway/traffic-policy/examples/block-unwanted-requests),
+and [Host header override](https://ngrok.com/docs/gateway/traffic-policy/actions/add-headers).
+
+The endpoint can also carry other local MCP servers on their own paths. Each server
+runs its own ngrok agent with an [internal endpoint](https://ngrok.com/docs/universal-gateway/internal-endpoints/)
+such as `https://agent-rc.internal`. List the routes in `state/pet-tunnel-routes.json`, in
+the shape of [the example](../examples/pet-tunnel-routes.json):
+
+```json
+[{"path": "/agent-rc/mcp", "forward": "https://agent-rc.internal"}]
+```
+
+Each route forwards GET, POST, and DELETE on exactly that path with
+[forward-internal](https://ngrok.com/docs/traffic-policy/actions/forward-internal), after the
+`x-pet-tunnel-key` check, so routed requests need the same header. The internal endpoint's
+own policy sets its Host header and path, and its server checks its own bearer token. Paths
+must differ from `/mcp`, and targets must be `https://<name>.internal`. Restart the tunnel
+after changing routes.
+
+Configure your remote MCP client for Streamable HTTP at
+`https://your-domain.ngrok.app/mcp` with these protected
+credentials:
+
+| Header | Private source |
+| --- | --- |
+| `Authorization` | `Bearer ` followed by the value in `state/pet-mcp.token` |
+| `x-pet-tunnel-key` | Value in `state/pet-mcp-tunnel.secret` |
+
+To copy the tunnel secret without printing it:
+
+```sh
+pbcopy < state/pet-mcp-tunnel.secret
+```
+
+The public endpoint returns 403 without the tunnel header and 401 with that header
+but no bearer token. Both credentials permit MCP initialization and `tools/list`.
+Clients should omit the browser `Origin` header because the MCP server accepts
+loopback origins only.
+
+Tunnel lifecycle logs are `~/Library/Logs/Devling/tunnel-stdout.log` and
+`tunnel-stderr.log`. The launcher suppresses ngrok's raw output so policy errors
+cannot print the embedded secret. Ngrok request inspection is disabled. Keep the
+account's [Traffic Inspector Full Capture](https://ngrok.com/docs/obs/traffic-inspection/http-requests)
+disabled and exclude headers and bodies from log exports. Full Capture stores
+unredacted credentials and work evidence.
+
 ## Find a thread
 
 Call `workstreams()` for recent checkout and session threads. Each entry has a
