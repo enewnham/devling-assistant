@@ -30,28 +30,28 @@ demo: setup build
 	bin/pet-demo $(ARGS)
 
 install-agent: setup build
-	.venv/bin/python scripts/pet-agent.py install
+	.venv/bin/python -m scripts.pet-agent install
 
 uninstall-agent:
-	.venv/bin/python scripts/pet-agent.py uninstall
+	.venv/bin/python -m scripts.pet-agent uninstall
 
 restart-agent:
-	.venv/bin/python scripts/pet-agent.py restart
+	.venv/bin/python -m scripts.pet-agent restart
 
 status-agent:
-	.venv/bin/python scripts/pet-agent.py status
+	.venv/bin/python -m scripts.pet-agent status
 
 install-mcp-agent: setup
-	.venv/bin/python scripts/pet-mcp-agent.py install $(ARGS)
+	.venv/bin/python -m scripts.pet-mcp-agent install $(ARGS)
 
 uninstall-mcp-agent:
-	.venv/bin/python scripts/pet-mcp-agent.py uninstall
+	.venv/bin/python -m scripts.pet-mcp-agent uninstall
 
 restart-mcp-agent:
-	.venv/bin/python scripts/pet-mcp-agent.py restart
+	.venv/bin/python -m scripts.pet-mcp-agent restart
 
 status-mcp-agent:
-	.venv/bin/python scripts/pet-mcp-agent.py status
+	.venv/bin/python -m scripts.pet-mcp-agent status
 
 install-tunnel-agent: setup
 	.venv/bin/python -m scripts.pet-tunnel-agent install $(ARGS)

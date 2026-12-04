@@ -1,23 +1,12 @@
 import argparse
 import os
 import plistlib
-import subprocess
 from pathlib import Path
+
+from scripts.launch_agent import launchctl, unload, unload_for_install
 
 LABEL = "dev.devling"
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def launchctl(*args: str) -> None:
-    subprocess.run(["/bin/launchctl", *args], check=True)
-
-
-def unload(service: str) -> None:
-    result = subprocess.run(
-        ["/bin/launchctl", "print", service], capture_output=True, check=False
-    )
-    if result.returncode == 0:
-        launchctl("bootout", service)
 
 
 def restart_mcp(domain: str) -> None:
@@ -55,7 +44,7 @@ def install(domain: str, service: str, plist: Path) -> None:
             "StandardErrorPath": str(logs / "stderr.log"),
         }
     )
-    unload(service)
+    unload_for_install(service)
     plist.write_bytes(payload)
     launchctl("enable", service)
     launchctl("bootstrap", domain, str(plist))

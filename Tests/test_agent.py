@@ -77,14 +77,20 @@ def test_daemon_start_restarts_installed_mcp(
         patch("os.getuid", return_value=501),
         patch.object(sys, "argv", ["pet-agent.py", action]),
         patch("subprocess.run") as run,
+        patch("scripts.launch_agent.time.sleep"),
     ):
-        run.return_value = subprocess.CompletedProcess([], 0)
+        run.side_effect = [
+            subprocess.CompletedProcess([], status)
+            for status in (0, 0, 0, 113, 0, 0, 0)
+        ]
         agent["main"]()
     daemon = "gui/501/dev.devling"
     expected = (
         [
             ["/bin/launchctl", "print", daemon],
             ["/bin/launchctl", "bootout", daemon],
+            ["/bin/launchctl", "print", daemon],
+            ["/bin/launchctl", "print", daemon],
             ["/bin/launchctl", "enable", daemon],
             [
                 "/bin/launchctl",
@@ -106,3 +112,28 @@ def test_daemon_start_restarts_installed_mcp(
         for call in run.call_args_list
         if call.args[0][1] != "print"
     )
+
+
+def test_install_times_out_without_bootstrapping_a_service_still_unloading(
+    tmp_path: Path, agent: dict[str, Any]
+) -> None:
+    service = "gui/501/dev.devling"
+    plist = tmp_path / "dev.devling.plist"
+    with (
+        patch.object(Path, "home", return_value=tmp_path),
+        patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as run,
+        patch("scripts.launch_agent.time") as clock,
+        pytest.raises(
+            SystemExit, match=f"Timed out after 10s waiting for {service} to unload"
+        ),
+    ):
+        clock.monotonic.side_effect = [0, 0, 10]
+        agent["install"]("gui/501", service, plist)
+
+    assert [call.args[0] for call in run.call_args_list] == [
+        ["/bin/launchctl", "print", service],
+        ["/bin/launchctl", "bootout", service],
+        ["/bin/launchctl", "print", service],
+    ]
+    assert run.call_args.kwargs["timeout"] == 10
+    assert not plist.exists()

@@ -32,7 +32,9 @@ def test_install_serves_authenticated_http_without_shell_or_environment_secrets(
         patch.object(Path, "home", return_value=tmp_path / "home"),
         patch("subprocess.run") as run,
     ):
-        run.return_value = subprocess.CompletedProcess([], 1)
+        run.side_effect = [
+            subprocess.CompletedProcess([], status) for status in (0, 0, 113, 0, 0)
+        ]
         agent["install"]("gui/501", "gui/501/dev.devling.mcp", plist)
     payload = plistlib.loads(plist.read_bytes())
     checkout = tmp_path / "pet checkout"
@@ -56,6 +58,8 @@ def test_install_serves_authenticated_http_without_shell_or_environment_secrets(
         tmp_path / "home/Library/Logs/Devling/mcp-stderr.log"
     )
     assert [call.args[0] for call in run.call_args_list] == [
+        ["/bin/launchctl", "print", "gui/501/dev.devling.mcp"],
+        ["/bin/launchctl", "bootout", "gui/501/dev.devling.mcp"],
         ["/bin/launchctl", "print", "gui/501/dev.devling.mcp"],
         ["/bin/launchctl", "enable", "gui/501/dev.devling.mcp"],
         ["/bin/launchctl", "bootstrap", "gui/501", str(plist)],

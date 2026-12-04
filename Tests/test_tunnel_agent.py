@@ -41,7 +41,9 @@ def test_install_persists_domain_and_binary_with_private_logs(
         patch("shutil.which", return_value="/opt/homebrew/bin/ngrok"),
         patch("subprocess.run") as run,
     ):
-        run.return_value = subprocess.CompletedProcess([], 1)
+        run.side_effect = [
+            subprocess.CompletedProcess([], status) for status in (0, 0, 113, 0, 0)
+        ]
         agent["main"]()
     plist = home / "Library/LaunchAgents/dev.devling.tunnel.plist"
     payload = plistlib.loads(plist.read_bytes())
@@ -67,6 +69,8 @@ def test_install_persists_domain_and_binary_with_private_logs(
     assert secret not in plist.read_text()
     assert secret not in capsys.readouterr().out
     assert [call.args[0] for call in run.call_args_list] == [
+        ["/bin/launchctl", "print", "gui/501/dev.devling.tunnel"],
+        ["/bin/launchctl", "bootout", "gui/501/dev.devling.tunnel"],
         ["/bin/launchctl", "print", "gui/501/dev.devling.tunnel"],
         ["/bin/launchctl", "enable", "gui/501/dev.devling.tunnel"],
         ["/bin/launchctl", "bootstrap", "gui/501", str(plist)],
