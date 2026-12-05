@@ -156,7 +156,7 @@ class WorkRuntimeTests(unittest.IsolatedAsyncioTestCase):
     async def start_daemon(self) -> None:
         self.daemon = Daemon(self.config, self.client, rng=random.Random(7))
         self.repositories.run = self.repository_command
-        self.daemon.application.attention.last_attempt = self.daemon.clock()
+        self.daemon.application.attention.last_unsolicited_display = self.daemon.clock()
         await self.daemon.start()
         self.send(
             {
@@ -333,8 +333,9 @@ class WorkRuntimeTests(unittest.IsolatedAsyncioTestCase):
         speech = await self.packet(lambda packet: "delivery_id" in packet)
         payload = self.requests[-1]["messages"][-1]["content"]
         self.assertIn("next I will document restart behavior", payload)
-        self.assertNotIn(
-            "Preserve coding session context across daemon restarts", payload
+        self.assertEqual(
+            json.loads(payload)["developer_request"]["text"],
+            "Preserve coding session context across daemon restarts",
         )
         self.assertNotIn("Persist coding session context", payload)
         self.assertNotIn("draft", payload.lower())

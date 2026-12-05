@@ -49,16 +49,6 @@ def test_success_after_a_single_failure_clears_the_timer_without_commentary() ->
     assert occasion is None
 
 
-def test_unanswered_bid_has_one_fingerprint_within_its_window() -> None:
-    timers = Timers(unanswered_bid_at=100)
-    assert timers.ignored(now=129, delay=30) is None
-    first = require(timers.ignored(now=130, delay=30))
-    second = require(timers.ignored(now=200, delay=30))
-    assert first == second
-    assert first.situation == SpeechSituation.UNANSWERED
-    assert timers.ignored(now=130 + OCCASION_SECONDS, delay=30) is None
-
-
 def test_same_result_has_one_fingerprint_within_a_piece_of_work() -> None:
     first = normalized_report("Formatting checks PASS.")
     repeated = normalized_report("Formatting checks pass!")

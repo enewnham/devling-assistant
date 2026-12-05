@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
@@ -26,17 +25,6 @@ class HistoryDetails(BaseModel):
     reported_outcome: ExecutionOutcome | None = None
     activity: Activity | None = None
     progress: str | None = None
-
-
-REPORT_SEARCH_STOP_WORDS = {
-    "please",
-    "continue",
-    "failed",
-    "error",
-    "build",
-    "tests",
-    "running",
-}
 
 
 class SessionEntry(BaseModel):
@@ -149,16 +137,6 @@ def associated_report(report: SessionReport) -> SessionReport:
     if explicit and not context.explicit_pull_request:
         context.pull_request = explicit
     return report.model_copy(update={"context": context})
-
-
-def report_search_terms(text: str) -> tuple[str, ...]:
-    return tuple(
-        dict.fromkeys(
-            token.lower()
-            for token in re.findall(r"[\w]+", text)
-            if len(token) >= 5 and token.lower() not in REPORT_SEARCH_STOP_WORDS
-        )
-    )
 
 
 def report_source_key(report: SessionReport) -> str:

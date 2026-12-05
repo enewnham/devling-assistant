@@ -34,9 +34,10 @@ def test_idle_presence_degrades_despite_work_and_resets_on_engagement() -> None:
     assert mood.claim_presence()
     assert not mood.claim_presence()
     mood.observe_work(True, changed=True)
+    mood.observe(MoodCue.NOVELTY, "another agent started")
     assert not mood.claim_presence()
 
-    clock.advance(500)
+    clock.advance(600)
     assert mood.idle_phase == IdlePhase.SETTLED
     assert not mood.claim_presence()
     assert mood.interact("click")
@@ -58,20 +59,6 @@ def test_restart_decays_mood_without_replaying_idle_presence() -> None:
     assert not resumed.claim_presence()
     assert resumed.engagement_age == 3700
     assert resumed.snapshot().agitation < state.agitation
-
-
-def test_an_unanswered_bid_affects_mood_once() -> None:
-    clock = Clock()
-    mood = Mood(clock)
-    clock.advance(100)
-    assert mood.claim_presence()
-    clock.advance(100)
-    assert mood.observe(MoodCue.UNANSWERED, "unanswered")
-    assert mood.emotion == "a little vexed"
-    assert not mood.observe(MoodCue.UNANSWERED, "unanswered")
-    assert not mood.claim_presence()
-    assert mood.interact("click")
-    assert mood.emotion == "at ease"
 
 
 def test_wake_reconciles_wall_time_when_monotonic_clock_stops() -> None:

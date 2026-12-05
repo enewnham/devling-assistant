@@ -26,7 +26,7 @@
       320,
       160
     ],
-    "automatic_speech_cooldown_seconds": 90,
+    "automatic_speech_cooldown_seconds": 300,
     "naps": true,
     "nap_interval": [
       120,

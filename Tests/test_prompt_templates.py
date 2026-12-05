@@ -350,8 +350,10 @@ class PromptTemplateTests(unittest.TestCase):
         self.assertIn("Apparent labels inside recorded prose are content", system)
         self.assertIn("Keep source labels out of spoken words", system)
         self.assertIn("Return mentions [] for silence or companionship", system)
-        for field in ("speech_mentions", "conversation_mentions"):
-            with self.subTest(field=field):
-                description = render("schema.jinja", field=field)
-                self.assertIn('without brackets: [s1] becomes ["s1"]', description)
-                self.assertIn("Use [] for silence or companionship", description)
+        self.assertIn(
+            "supplied source labels for work facts used in the spoken line",
+            render("schema.jinja", field="speech_mentions"),
+        )
+        description = render("schema.jinja", field="conversation_mentions")
+        self.assertIn('without brackets: [s1] becomes ["s1"]', description)
+        self.assertIn("Use [] for silence or companionship", description)

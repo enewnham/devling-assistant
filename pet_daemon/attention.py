@@ -26,7 +26,7 @@ from .runtime import (
     SubjectTrigger,
     Trigger,
 )
-from .sessions.reactions import ReactionKind, SessionReaction
+from .sessions.reactions import SessionReaction
 from .storage.memory import AttentionHistory, SourceAttention
 from .work import WorkSubject
 from .work.narrative import SelectedMemory
@@ -226,7 +226,7 @@ class Attention:
         self.clock = clock
         self.rng = rng
         self.pending: tuple[SpeechReason, float, Trigger | None] | None = None
-        self.last_attempt = float("-inf")
+        self.last_unsolicited_display = float("-inf")
         self.next_observation = clock() + rng.uniform(*config.observation_seconds)
         self.histories: dict[SessionIdentity, AttentionHistory] = {}
         self.sources: dict[str, SourceAttention] = {}
@@ -237,7 +237,7 @@ class Attention:
 
     def reset(self) -> None:
         self.pending = None
-        self.last_attempt = float("-inf")
+        self.last_unsolicited_display = float("-inf")
         self.next_observation = self.clock() + self.rng.uniform(
             *self.config.observation_seconds
         )
@@ -744,7 +744,7 @@ class Attention:
             )
         if clicked:
             return AttentionRequest(reason=SpeechReason.CLICK)
-        if delivery_pending or snapshot.sleeping:
+        if delivery_pending or snapshot.sleeping or not self.can_speak_automatically():
             return None
         if self.pending and now >= self.pending[1]:
             reason, _, trigger = self.pending
@@ -825,21 +825,14 @@ class Attention:
         record.last_selected = self.sequence
         log.debug("attention.selected", session=subject_id)
 
-    def can_speak(self, reason: SpeechReason, trigger: Trigger | None = None) -> bool:
-        if (
-            reason in (SpeechReason.CLICK, SpeechReason.EXPLICIT)
-            or isinstance(trigger, ReactionTrigger)
-            and trigger.reaction.kind == ReactionKind.WAITING
-        ):
-            return True
+    def can_speak_automatically(self) -> bool:
         return (
-            self.clock() - self.last_attempt
+            self.clock() - self.last_unsolicited_display
             >= self.config.behavior.automatic_speech_cooldown_seconds
         )
 
     def mark_scheduled(self, subject_id: SessionIdentity | None = None) -> None:
-        self.last_attempt = self.clock()
-        self.next_observation = self.last_attempt + self.rng.uniform(
+        self.next_observation = self.clock() + self.rng.uniform(
             *self.config.observation_seconds
         )
         if subject_id is not None:

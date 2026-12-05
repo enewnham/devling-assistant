@@ -83,6 +83,18 @@ def test_timeline_pairs_interleaved_commentary_with_displayed_bubbles(
     path = tmp_path / "pet.jsonl"
     write_logs(path)
     lines = path.read_text().splitlines(keepends=True)
+    lines.insert(
+        1,
+        json.dumps(
+            {
+                "run_id": "run",
+                "reason": "name",
+                "event": "observation.request",
+                "request": {},
+            }
+        )
+        + "\n",
+    )
     path.with_suffix(".jsonl.1").write_text("".join(lines[:4]))
     path.write_text("".join(lines[4:]))
     items = commentary_requests(load_logs(path).entries)

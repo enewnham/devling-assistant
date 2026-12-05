@@ -19,7 +19,6 @@ class MoodCue(StrEnum):
     LONG_HAUL = "long_haul"
     HANDOFF = "handoff"
     SENTIMENT = "sentiment"
-    UNANSWERED = "unanswered"
 
 
 class IdlePhase(StrEnum):
@@ -54,7 +53,6 @@ _EFFECTS = {
     MoodCue.LONG_HAUL: (-0.24, -0.20, 0, 0),
     MoodCue.HANDOFF: (0.04, 0.16, 0, 0),
     MoodCue.SENTIMENT: (0, 0, 0, 0.08),
-    MoodCue.UNANSWERED: (0, 0, 0, 0.40),
 }
 _IDENTITY_SECONDS = 24 * 60 * 60
 EVENT_HISTORY_LIMIT = 512
@@ -128,7 +126,7 @@ class Mood:
                     now,
                     max(
                         state.presence_claimed_through or 0,
-                        self._presence_window(state),
+                        self._last_engagement(state),
                     ),
                 ),
             }
@@ -234,7 +232,7 @@ class Mood:
             key: min(1, max(0, getattr(state, key) + amount * self.config.sensitivity))
             for key, amount in zip(_MOOD_FIELDS, _EFFECTS[cue], strict=True)
         }
-        if cue not in {MoodCue.SENTIMENT, MoodCue.UNANSWERED}:
+        if cue != MoodCue.SENTIMENT:
             effects |= {
                 "last_novelty_at": state.updated_at,
             }
@@ -284,10 +282,6 @@ class Mood:
     def _last_engagement(state: MoodState) -> float:
         return max(state.last_engagement_at, state.external_engagement_at or 0)
 
-    @classmethod
-    def _presence_window(cls, state: MoodState) -> float:
-        return max(state.last_novelty_at, cls._last_engagement(state))
-
     @property
     def engagement_age(self) -> float:
         return self._now() - self._last_engagement(self._state)
@@ -311,14 +305,14 @@ class Mood:
     @property
     def presence_due(self) -> bool:
         claimed = self._state.presence_claimed_through
-        is_unclaimed = claimed is None or self._presence_window(self._state) > claimed
-        return self.idle_phase == IdlePhase.PRESENCE and is_unclaimed
+        is_unclaimed = claimed is None or self._last_engagement(self._state) > claimed
+        return is_unclaimed
 
     def claim_presence(self) -> bool:
         if not self.presence_due:
             return False
         self._state = self._state.model_copy(
-            update={"presence_claimed_through": self._presence_window(self._state)}
+            update={"presence_claimed_through": self._last_engagement(self._state)}
         )
         return True
 

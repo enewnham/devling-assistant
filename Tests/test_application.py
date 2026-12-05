@@ -866,9 +866,6 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
 
         def fail_during_observation(*_args: object) -> bool:
             self.app.mood.observe(MoodCue.STRUGGLE, "uncommitted")
-            self.app.timers = self.app.timers.model_copy(
-                update={"unanswered_bid_at": self.wall_clock()}
-            )
             self.app.notice_return(self.wall_clock() - 120, self.wall_clock())
             self.assertGreater(self.app.mood.snapshot().agitation, before.agitation)
             self.assertIsNotNone(self.app.recent_occasion)
@@ -891,7 +888,6 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.app.mood.snapshot().agitation, before.agitation)
         self.assertIsNone(self.app.recent_occasion)
         self.assertIs(self.app.behavior.mood, self.app.mood)
-        self.assertIsNone(self.app.timers.unanswered_bid_at)
 
     def test_a_tool_can_recover_after_failures_in_an_earlier_turn(
         self,
@@ -983,6 +979,19 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(occasion.situation, SpeechSituation.SHARED_SUCCESS)
         self.assertEqual(len(occasion.sources), 2)
 
+    async def test_silent_return_keeps_next_occasion_available(self) -> None:
+        self.attention.pending = None
+        self.attention.next_observation = self.now + 100
+        self.app.notice_return(self.now - 3600, self.now)
+        self.model.text = None
+        self.app.tick()
+        await require(self.app.task)
+        self.assertEqual(len(self.model.requests), 1)
+        self.assertTrue(self.attention.can_speak_automatically())
+        self.app.tick()
+        self.assertIsNone(self.app.task)
+        self.assertEqual(len(self.model.requests), 1)
+
     async def test_handoff_note_reaches_speech_without_a_report_recap(self) -> None:
         self.attention.pending = None
         self.attention.next_observation = self.now + 100
@@ -1002,7 +1011,10 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
             "dispatcher",
             "Pass verification to a reviewer",
         )
-        self.model.text = "Ah, the ceremonial passing of the problem."
+        self.model.text = (
+            "Ah, the ceremonial passing of the problem. "
+            "I hope the reviewer enjoys checking this one as much as the builder enjoyed handing it over."
+        )
         self.app.tick()
         await require(self.app.task)
 
@@ -2197,6 +2209,29 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.memory.message_outcome(packet["delivery_id"]))
         self.assertEqual(self.memory.speech(), [])
         self.assertEqual(self.app.context().work, ())
+
+    async def test_only_displayed_unsolicited_speech_starts_cooldown(self) -> None:
+        self.config.behavior.automatic_speech_cooldown_seconds = 300
+        packet, _ = await self.submit_commentary()
+        self.assertTrue(self.attention.can_speak_automatically())
+        self.now += 1
+        self.accept(packet)
+        displayed = self.now
+        self.assertFalse(self.attention.can_speak_automatically())
+        self.now += 120
+        self.app.interaction_displayed("More details")
+        for reason in (SpeechReason.CLICK, SpeechReason.EXPLICIT):
+            message = SpeechMessage(
+                text="Requested detail", reason=reason, ttl=5, selection_id="manual"
+            )
+            self.app.delivery_outcome(
+                DeliveryOutcome(message=message, status=DeliveryStatus.ACCEPTED)
+            )
+        self.assertEqual(self.attention.last_unsolicited_display, displayed)
+        await self.restart_without_sessions()
+        self.assertFalse(self.attention.can_speak_automatically())
+        self.now = displayed + 300
+        self.assertTrue(self.attention.can_speak_automatically())
 
     async def test_failed_acceptance_transaction_keeps_delivery_and_attention_retryable(
         self,

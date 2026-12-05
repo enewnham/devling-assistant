@@ -13,7 +13,7 @@ from ..harness_text import clean_text
 from ..identity import SessionIdentity
 from ..logging import get_logger
 from ..prompts import request_excerpt
-from ..prose import prose_text
+from ..prose import prose_text, report_search_terms
 from ..repository_identity import (
     RepositoryIdentity,
     repository_columns,
@@ -26,7 +26,6 @@ from ..work.history import (
     SessionEntry,
     associated_report,
     report_prose,
-    report_search_terms,
     report_source_key,
 )
 from ..work.models import IntentEvidence, ProgressEvidence, SessionReport, WorkFacts
@@ -911,6 +910,19 @@ class Memory:
             (self.pet, self.clock() - self.speech_history_seconds, limit),
         ).fetchall()
         return [SpeechRecord.model_validate(dict(row)) for row in reversed(rows)]
+
+    def last_unsolicited_display(self) -> float | None:
+        row = self.db.execute(
+            """SELECT MAX(timestamp) FROM message_outcomes
+            WHERE pet=? AND outcome=? AND reason NOT IN (?,?)""",
+            (
+                self.pet,
+                DeliveryStatus.ACCEPTED,
+                SpeechReason.CLICK,
+                SpeechReason.EXPLICIT,
+            ),
+        ).fetchone()
+        return row[0]
 
     def load_behavior(self) -> tuple[str, str] | None:
         row = self.db.execute(

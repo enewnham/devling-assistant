@@ -3,7 +3,7 @@ import json
 import re
 from dataclasses import dataclass
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from .domain import Activity, SpeechSituation
 from .identity import SessionIdentity
@@ -40,6 +40,7 @@ class Occasion(BaseModel):
     situation: SpeechSituation
     expires_at: float
     sources: tuple[str, ...] = ()
+    completion_report: str | None = Field(default=None, exclude=True, repr=False)
 
 
 @dataclass(frozen=True)
@@ -50,42 +51,59 @@ class OccasionTone:
 
 
 OCCASION_TONE = {
-    SpeechSituation.ROUTINE: OccasionTone("react to the new development"),
-    SpeechSituation.PROMPT: OccasionTone("show interest in the work"),
-    SpeechSituation.COMPLETION: OccasionTone("mark the result"),
-    SpeechSituation.FAILURE: OccasionTone("react to the setback"),
-    SpeechSituation.STRUGGLE: OccasionTone("react to the struggle"),
-    SpeechSituation.RECOVERY: OccasionTone("celebrate the recovery", "relieved", True),
-    SpeechSituation.INTERRUPTED: OccasionTone(
-        "acknowledge the interruption", "a little disappointed"
+    SpeechSituation.ROUTINE: OccasionTone("Respond to what changed in the work."),
+    SpeechSituation.PROMPT: OccasionTone(
+        "Take an interest in what the developer wants to do."
     ),
-    SpeechSituation.CHECK_IN_WAITING: OccasionTone("keep the developer company"),
+    SpeechSituation.COMPLETION: OccasionTone(
+        "React to one detail that matters for what the developer wanted."
+    ),
+    SpeechSituation.FAILURE: OccasionTone("Acknowledge what went wrong."),
+    SpeechSituation.STRUGGLE: OccasionTone(
+        "Keep the developer company through the repeated difficulty."
+    ),
+    SpeechSituation.RECOVERY: OccasionTone(
+        "Enjoy the part that is working again.", "relieved", True
+    ),
+    SpeechSituation.INTERRUPTED: OccasionTone(
+        "Acknowledge where the work stopped.", "a little disappointed"
+    ),
+    SpeechSituation.CHECK_IN_WAITING: OccasionTone(
+        "Keep the developer company while the work waits for input."
+    ),
     SpeechSituation.CHECK_IN_RUNNING: OccasionTone(
-        "keep the developer company during the wait", "a little bored"
+        "Keep the developer company while the operation runs.", "a little bored"
     ),
     SpeechSituation.CHECK_IN_QUIET: OccasionTone(
-        "keep the developer company in the quiet"
+        "Keep the developer company during the lull in work."
     ),
     SpeechSituation.CARE_EXERCISE: OccasionTone(
-        "invite the developer to take a brief break"
+        "Invite the developer to take a short break."
     ),
-    SpeechSituation.CARE_ATTENTION: OccasionTone("give a casual greeting"),
-    SpeechSituation.CARE_CONSTERNATION: OccasionTone("react playfully to the quiet"),
-    SpeechSituation.COMPANY: OccasionTone("offer a brief moment of company"),
+    SpeechSituation.CARE_ATTENTION: OccasionTone("Say hello to the developer."),
+    SpeechSituation.CARE_CONSTERNATION: OccasionTone(
+        "Offer a little company during the quiet."
+    ),
+    SpeechSituation.COMPANY: OccasionTone("Keep the developer company."),
     SpeechSituation.RETURNED: OccasionTone(
-        "greet the developer on their return", "pleased to have company", True
+        "Welcome the developer back.", "pleased to have company", True
     ),
-    SpeechSituation.HANDOFF: OccasionTone("react to the handoff", more_effort=True),
-    SpeechSituation.CONTRIBUTOR: OccasionTone("react to the new contributor"),
-    SpeechSituation.EXTERNAL_WAIT: OccasionTone("react to who is waiting for what"),
-    SpeechSituation.UNANSWERED: OccasionTone(
-        "express the pet's wish for company", "a little neglected"
+    SpeechSituation.HANDOFF: OccasionTone(
+        "Notice who has picked up the work.", more_effort=True
+    ),
+    SpeechSituation.CONTRIBUTOR: OccasionTone(
+        "Welcome the new contributor to the work."
+    ),
+    SpeechSituation.EXTERNAL_WAIT: OccasionTone(
+        "Acknowledge what the work is waiting on."
     ),
     SpeechSituation.SHARED_SUCCESS: OccasionTone(
-        "celebrate the shared result", "pleased with the shared result", True
+        "Share in the success the agents reported.",
+        "pleased with the shared result",
+        True,
     ),
     SpeechSituation.DIRECTION_CHANGE: OccasionTone(
-        "acknowledge the change of direction", "curious about the new direction"
+        "Take an interest in the new direction.", "curious about the new direction"
     ),
 }
 
@@ -120,7 +138,6 @@ class Struggle(BaseModel):
 class Timers(BaseModel):
     model_config = ConfigDict(frozen=True)
     struggle: Struggle | None = None
-    unanswered_bid_at: float | None = None
 
     def failed(
         self,
@@ -168,19 +185,3 @@ class Timers(BaseModel):
         if self.struggle is None or self.struggle.session != session:
             return self
         return self.model_copy(update={"struggle": None})
-
-    def ignored(self, now: float, delay: float) -> Occasion | None:
-        if self.unanswered_bid_at is None:
-            return None
-        due_at = self.unanswered_bid_at + delay
-        expires_at = due_at + OCCASION_SECONDS
-        if not due_at <= now < expires_at:
-            return None
-        return Occasion(
-            fingerprint=occasion_fingerprint(
-                SpeechSituation.UNANSWERED, self.unanswered_bid_at
-            ),
-            fact="The pet offered company and has not received a reply.",
-            situation=SpeechSituation.UNANSWERED,
-            expires_at=expires_at,
-        )

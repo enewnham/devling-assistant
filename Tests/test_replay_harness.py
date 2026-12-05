@@ -451,10 +451,14 @@ def test_wait_kind_controls_scheduled_and_clicked_commentary(
             await replay.advance(1)
             assert session.outcome == ExecutionOutcome.SUCCESS
             assert replay.model.calls[-1]["purpose"] == "completion"
+            message = json.loads(
+                replay.model.calls[-1]["request"]["messages"][0]["content"]
+            )
             assert (
-                replay.last_fact()
+                message["agent_report"]["text"]
                 == "Checked parser behavior and confirmed escaped delimiters."
             )
+            assert message["developer_request"]["text"] == "Check parser behavior"
             reports = replay.memory.narrative_reports(
                 (SessionIdentity(source=SessionSource.CLAUDE, native_id="parser"),)
             )

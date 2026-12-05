@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from ..attention import AttentionSelection
 from ..config import Config
-from ..domain import ModelPurpose, SpeechReason
+from ..domain import ModelPurpose, SpeechReason, SpeechSituation
 from ..logging import get_logger
 from ..occasion import Occasion
 from ..prose import work_prose
@@ -96,7 +96,6 @@ class Cognition:
         *,
         response_type: type[BaseModel],
         validate: Callable[[dict[str, object]], T],
-        check_first_draft: Callable[[T], None] | None = None,
         corrections_left: int = 1,
         attempt: int = 0,
     ) -> T:
@@ -108,10 +107,7 @@ class Cognition:
         finally:
             correction_attempt.reset(token)
         try:
-            result = validate(draft)
-            if attempt == 0 and check_first_draft is not None:
-                check_first_draft(result)
-            return result
+            return validate(draft)
         except CorrectableOutput as error:
             if corrections_left <= 0:
                 log.info(
@@ -225,14 +221,13 @@ class Cognition:
         actions: Sequence[ActionOffer] = (),
         *,
         occasion: Occasion | None = None,
-        feeling: str | None = None,
     ) -> CommentaryResult:
         snapshot = refresh() if refresh else snapshot
         if eligible and not eligible(selection, snapshot):
             raise CannotRespond("Work is no longer eligible")
         if occasion is not None:
             return await self.generate_occasion(
-                snapshot, selection, occasion, refresh, eligible, feeling
+                snapshot, selection, occasion, refresh, eligible
             )
         if selection.reason == SpeechReason.CARE:
             if snapshot.sleeping or any(
@@ -388,6 +383,8 @@ class Cognition:
             *reversed(narrative.decisions),
             narrative.intent,
         )
+        if occasion.situation == SpeechSituation.PROMPT:
+            statements = (narrative.intent,)
         for statement in statements:
             if sources.intersection(statement.sources):
                 fact = work_prose(statement.text, 280)
@@ -402,7 +399,6 @@ class Cognition:
         occasion: Occasion,
         refresh: Callable[[], PetContext] | None,
         eligible: Callable[[AttentionSelection, PetContext], bool] | None,
-        feeling: str | None,
     ) -> CommentaryResult:
         fact = await self.ground_occasion(snapshot, selection, occasion, refresh)
         current = refresh() if refresh else snapshot
@@ -413,13 +409,11 @@ class Cognition:
         request = self.prompts.prepare_occasion(
             current,
             selection.refresh(current),
-            occasion.situation,
+            occasion,
             fact,
             self.request,
-            tuple(item.text for item in self.memory.speech()),
-            feeling=feeling,
         )
-        if fact is None:
+        if fact is None and not request.source_ids:
             return CommentaryResult(speak=None, request=request)
         request.conditions.source_scope_revisions = self.memory.source_scope_revisions(
             request.source_ids
@@ -436,12 +430,10 @@ class Cognition:
                     narrative=None,
                     actions=(),
                 ),
-                check_first_draft=lambda result: reaction.validate_occasion_speech(
-                    result.speak
-                ),
+                corrections_left=0,
             )
-        except CorrectableOutput as error:
-            raise CannotRespond("Reaction could not be corrected") from error
+        except CorrectableOutput:
+            return CommentaryResult(speak=None, request=request)
         if not self.are_source_scopes_valid(result.request.conditions):
             raise CannotRespond("Supporting work changed during speech generation")
         if await self.find_repetition(result.speak):

@@ -7,6 +7,27 @@ _SENTENCES = re.compile(r'(?<=[.!?])["”]?\s+')
 _MARKER = "[omitted]"
 
 
+_REPORT_SEARCH_STOP_WORDS = {
+    "please",
+    "continue",
+    "failed",
+    "error",
+    "build",
+    "tests",
+    "running",
+}
+
+
+def report_search_terms(text: str) -> tuple[str, ...]:
+    return tuple(
+        dict.fromkeys(
+            token.lower()
+            for token in re.findall(r"[\w]+", text)
+            if len(token) >= 5 and token.lower() not in _REPORT_SEARCH_STOP_WORDS
+        )
+    )
+
+
 def exclude_speech(text: str, excluded: Sequence[str] = ()) -> str:
     prose = text
     for utterance in excluded:
@@ -82,9 +103,12 @@ def prose_text(text: str | None, excluded: Sequence[str] = ()) -> str:
 
 
 def work_prose(text: str | None, limit: int = 800, excluded: Sequence[str] = ()) -> str:
+    return _bounded_prose(" ".join(prose_text(text, excluded).split()), limit)
+
+
+def _bounded_prose(prose: str, limit: int) -> str:
     if limit <= 0:
         return ""
-    prose = " ".join(prose_text(text, excluded).split())
     if len(prose) <= limit:
         return prose
     if limit <= len(_MARKER):
@@ -103,6 +127,33 @@ def work_prose(text: str | None, limit: int = 800, excluded: Sequence[str] = ())
         excerpt = prose[:available].rsplit(" ", 1)[0]
     suffix = "" if excerpt.endswith(_MARKER) else f" {_MARKER}"
     return f"{excerpt}{suffix}".strip()[:limit]
+
+
+def completion_passage(report: str, request: str, limit: int) -> str:
+    cleaned = prose_text(report)
+    flat = " ".join(cleaned.split())
+    if len(flat) <= limit or limit <= len(_MARKER) + 1:
+        return _bounded_prose(flat, limit)
+
+    terms = set(report_search_terms(request))
+    passages = [
+        part
+        for line in cleaned.splitlines()
+        if line
+        for part in (
+            re.split(r'(?<=[.!?])\s+|(?<=[.!?]["”])\s+', line)
+            if len(line) > limit
+            else [line]
+        )
+    ]
+    start = max(
+        range(len(passages)),
+        key=lambda index: len(terms.intersection(report_search_terms(passages[index]))),
+    )
+    if start == 0:
+        return _bounded_prose(flat, limit)
+    prefix = f"{_MARKER} "
+    return prefix + _bounded_prose(" ".join(passages[start:]), limit - len(prefix))
 
 
 def duration(seconds: float | None) -> str | None:

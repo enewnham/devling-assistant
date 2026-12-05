@@ -24,10 +24,8 @@ genuine novelty, and human engagement are separate signals. A quiet tool can mak
 the pet bored while a click still resets its appetite for company. VADER contributes
 a small agitation cue from prose associated with a known human prompt.
 
-After a fresh reaction, the pet may offer company once. As the quiet stretches
-on, movement and rest take over. An acknowledged offer starts the unanswered-bid
-timer. A response or new work clears it. System sleep clears the timer so sleep
-doesn't turn into a complaint on wake. A long absence followed by a click or a new
+During a quiet stretch the pet can offer company once. Further idle remarks wait
+for fresh developer engagement. Movement and rest continue. A long absence followed by a click or a new
 available presence observation can prompt a greeting. Background agent output
 never counts as developer engagement.
 
@@ -44,7 +42,6 @@ configured voice and can choose the joke, rhythm, or degree of snark.
 | Trouble and recovery | A small timer keeps the latest repeated failure. Success on the same operation can close it in a later turn. Cancellation and age end the opportunity. |
 | Long wait | Use the active tool's start time or the existing request for input. The occasion stops when the tool or wait changes. |
 | Return | A direct human signal after a quiet period supplies a short-lived greeting. |
-| Unanswered company | A timer starts after the renderer acknowledges an offer. It clears on engagement, new work, or system sleep. |
 | Handoff or new contributor | A recent typed work note supplies a reaction while the associated work is visible. |
 | Shared result | Equivalent reports from separate sessions on the same PR or linked parent work share a fingerprint. |
 | Changed direction | Explicit language in a new request can give the pet a fresh occasion. Treat the wording check as a best-effort cue. |
@@ -61,15 +58,18 @@ limits.
 
 1. Accept and record a hook or observation. Session tracking already knows the work
    state, tool calls, waits, and outcomes.
-2. Apply mood cues and update the failure or unanswered-offer timer as needed.
+2. Apply mood cues and update the failure timer as needed.
 3. Let `attention.py` enforce timing, novelty, and fairness. `occasions.py` selects
    one reason to speak. Work descriptions turn selected evidence into short facts.
 4. If the fact requires interpretation, the story model maintains the supported
-   work summary. The speech model sees one fact with its supporting sources,
-   the situation's instruction, and the pet's current feeling. The full work story
-   remains available for click-through conversation.
+   work summary. For progress and completion, the speech model receives the developer’s
+   request alongside the selected agent report when both have supporting sources. Other
+   occasions use the selected fact. Each occasion includes its speaking instruction and
+   any applicable feeling. Click-through conversations can use the full work story.
 5. Recheck that the selected work or wait is current before delivery. Renderer
-   acknowledgment records the spoken fingerprint.
+   acknowledgment records the spoken fingerprint. An accepted unsolicited bubble
+   starts the automatic speech cooldown. A queued reaction can use the next slot
+   while its occasion is still relevant.
 
 ### Existing animation capabilities
 
@@ -83,7 +83,7 @@ capabilities put the expression in voice, timing, or silence.
 | Company and return | Greet or wave, optionally with one line |
 | Trouble or interruption | Distress or consternation, then a pause |
 | Recovery and shared success | Recover, jump, or celebrate |
-| Long quiet or an unanswered offer | Less movement, gestures, and rest or sleep |
+| Long quiet | Less movement, gestures, and rest or sleep |
 | Handoff and changed direction | Work or roam if appropriate. Voice carries the relationship or change. |
 
 Preserve pointer attention where available, occasional greetings, short work

@@ -123,6 +123,7 @@ class Application:
         self.behavior.mood = self.mood
         self.occasions = Occasions(memory, sessions)
         self.recent_occasion: Occasion | None = None
+        self.attempted_presence: dict[str, float] = {}
         self.session_notes = SessionNotes(memory.path, memory.pet, memory.clock)
         self.next_notes = 0.0
         self.hook_reactions: list[ReactionTrigger] = []
@@ -137,6 +138,10 @@ class Application:
         self.clicked = False
         self.recent_clicks: OrderedDict[str, None] = OrderedDict()
         self.last_speech: tuple[str, float] | None = None
+        last_display = memory.last_unsolicited_display()
+        if last_display is not None:
+            elapsed = max(0.0, memory.clock() - last_display)
+            self.attention.last_unsolicited_display = self.clock() - elapsed
         self.attention.restore(memory.load_attention_history())
         self.attention.restore_sources(memory.load_source_attention())
         self.process_task: asyncio.Task[None] | None = None
@@ -212,7 +217,6 @@ class Application:
             log.exception("behavior.engagement_save_failed", error=str(error))
 
     def notice_return(self, previous: float, observed_at: float) -> None:
-        self.timers = self.timers.model_copy(update={"unanswered_bid_at": None})
         if observed_at - previous >= self.config.behavior.mood.idle_period[0]:
             self.recent_occasion = Occasion(
                 fingerprint=occasion_fingerprint(SpeechSituation.RETURNED, observed_at),
@@ -223,7 +227,6 @@ class Application:
 
     def interaction_displayed(self, text: str) -> None:
         self.last_speech = (text, self.clock())
-        self.attention.last_attempt = self.clock()
 
     def clear_memory(self) -> None:
         try:
@@ -251,6 +254,7 @@ class Application:
         self.mood, self.timers = self.load_behavior()
         self.behavior.mood = self.mood
         self.recent_occasion = None
+        self.attempted_presence.clear()
         self.occasions = Occasions(self.memory, self.sessions)
         for provider in self.providers:
             provider.clear()
@@ -265,7 +269,6 @@ class Application:
         self.suspended = sleeping
         log.info("system.sleep" if sleeping else "system.wake")
         if sleeping:
-            self.timers = self.timers.model_copy(update={"unanswered_bid_at": None})
             self.mood.suspend()
             self.save_mood()
             self.behavior.suspend("system_sleep")
@@ -384,8 +387,6 @@ class Application:
                     cue,
                     occasion_fingerprint(fingerprint, reaction.kind, reaction.activity),
                 )
-        if changed:
-            self.timers = self.timers.model_copy(update={"unanswered_bid_at": None})
         return changed
 
     def context(self, trigger: Trigger | None = None) -> PetContext:
@@ -608,7 +609,6 @@ class Application:
                 refresh=lambda: self.context(trigger),
                 eligible=self.attention.is_selection_eligible,
                 occasion=selection.occasion,
-                feeling=self.mood.emotion,
             )
         reflection = selection.situation == SpeechSituation.IDLE_REFLECTION
         alternatives = (
@@ -925,13 +925,9 @@ class Application:
                         self.memory.mark_said(
                             occasion.fingerprint, self.memory.clock() + SAID_SECONDS
                         )
-                        if occasion.situation == SpeechSituation.COMPANY:
-                            self.timers = self.timers.model_copy(
-                                update={"unanswered_bid_at": self.memory.clock()}
-                            )
-                            self.save_mood()
             self.last_speech = (message.text, self.clock())
-            self.attention.last_attempt = self.clock()
+            if message.reason.is_unsolicited:
+                self.attention.last_unsolicited_display = self.clock()
         elif outcome.status == DeliveryStatus.FAILED:
             try:
                 self.memory.record_delivery_failure(
@@ -999,11 +995,9 @@ class Application:
             if not session.retired
         )
         recent = self.recent_occasion
-        ignored = self.timers.ignored(now, self.config.behavior.mood.idle_period[0])
         return (
             *((recent,) if recent and recent.expires_at > now else ()),
             *self.session_notes.occasions(workstreams, now),
-            *((ignored,) if ignored else ()),
         )
 
     def tick(self) -> None:
@@ -1074,8 +1068,10 @@ class Application:
             self.clicked = False
         elif request.reason == SpeechReason.CARE:
             self.behavior.care_remark = None
-        if not self.attention.can_speak(request.reason, request.trigger):
-            return
+        if request.reason == SpeechReason.CARE:
+            if not self.mood.claim_presence():
+                return
+            self.save_mood()
         snapshot = self.context(request.trigger)
         selection = self.attention.select(
             snapshot,
@@ -1138,13 +1134,20 @@ class Application:
     def schedule_presence(self, snapshot: PetContext) -> bool:
         if snapshot.sleeping or self.delivery.has_pending():
             return False
-        if not self.attention.can_speak(SpeechReason.CARE):
+        if not self.attention.can_speak_automatically():
             return False
+        now = self.memory.clock()
+        self.attempted_presence = {
+            key: expiry
+            for key, expiry in self.attempted_presence.items()
+            if expiry > now
+        }
         occasion = next(
             (
                 item
                 for item in self.presence_occasions(snapshot)
-                if not self.memory.has_said(item.fingerprint)
+                if item.fingerprint not in self.attempted_presence
+                and not self.memory.has_said(item.fingerprint)
             ),
             None,
         )
@@ -1156,21 +1159,19 @@ class Application:
                     for session in snapshot.sessions
                 )
                 or not self.config.behavior.care
+                or self.mood.idle_phase != IdlePhase.PRESENCE
                 or not self.mood.claim_presence()
             ):
                 return False
             self.save_mood()
-            now = self.memory.clock()
             occasion = Occasion(
                 fingerprint=occasion_fingerprint(SpeechSituation.COMPANY, now),
                 fact="The developer has been quiet for a while.",
                 situation=SpeechSituation.COMPANY,
                 expires_at=now + OCCASION_SECONDS,
             )
-        elif occasion.situation == SpeechSituation.UNANSWERED and self.mood.observe(
-            MoodCue.UNANSWERED, occasion.fingerprint
-        ):
-            self.save_mood()
+        else:
+            self.attempted_presence[occasion.fingerprint] = occasion.expires_at
         care = CareTrigger(care=CareKind.ATTENTION)
         snapshot = self.context(care)
         selection = self.attention.select(snapshot, SpeechReason.CARE)

@@ -16,9 +16,9 @@ from ..domain import (
 )
 from ..harness_text import clean_text
 from ..identity import SessionIdentity
-from ..occasion import OCCASION_TONE
+from ..occasion import OCCASION_TONE, Occasion
 from ..prompts import request_excerpt
-from ..prose import duration, prose_text, work_prose
+from ..prose import completion_passage, duration, prose_text, work_prose
 from ..runtime import PetContext, WaitingKind
 from ..work.evidence import (
     CommentaryEvidence,
@@ -61,6 +61,41 @@ CARE_SITUATIONS = frozenset(
     }
 )
 CACHE_CONTROL: CacheControlEphemeralParam = {"type": "ephemeral", "ttl": "1h"}
+
+
+def occasion_message(
+    occasion: Occasion, context: CommentaryContext, fact: SupportedText | None
+) -> tuple[dict[str, object], Citations]:
+    report = context.moment.progress if context.moment else None
+    request = context.work.request if context.work else None
+    if (
+        occasion.situation in (SpeechSituation.ROUTINE, SpeechSituation.COMPLETION)
+        and report
+        and request
+        and request.sources
+        and not set(occasion.sources).isdisjoint(report.sources)
+    ):
+        passage = (
+            completion_passage(occasion.completion_report, request.text, 600)
+            if occasion.completion_report
+            else report.text
+        )
+        citations = Citations.from_sources((*report.sources, *request.sources))
+        return {
+            "developer_request": {
+                "text": request.text,
+                "source_ids": citations.labels(request.sources),
+            },
+            "agent_report": {
+                "text": passage,
+                "source_ids": citations.labels(report.sources),
+            },
+        }, citations
+    citations = Citations.from_sources(fact.sources if fact else ())
+    return {
+        "fact": fact.text if fact else None,
+        "source_ids": citations.labels(citations.sources),
+    }, citations
 
 
 def encoded_size(value: object) -> int:
@@ -1126,23 +1161,21 @@ class PromptBuilder:
         self,
         snapshot: PetContext,
         selection: AttentionSelection,
-        situation: SpeechSituation,
+        occasion: Occasion,
         fact: SupportedText | None,
         make_request: RequestFactory,
-        recent: Sequence[str],
-        *,
-        feeling: str | None = None,
     ) -> CommentaryRequest:
         context = commentary_facts(snapshot, selection, self.clock())
-        citations = Citations.from_sources(fact.sources if fact else ())
-        tone = OCCASION_TONE.get(situation, OCCASION_TONE[SpeechSituation.ROUTINE])
+        payload, citations = occasion_message(occasion, context, fact)
+        tone = OCCASION_TONE.get(
+            occasion.situation, OCCASION_TONE[SpeechSituation.ROUTINE]
+        )
         system: list[TextBlockParam] = [
             {
                 "type": "text",
                 "text": render(
                     "system/occasion.jinja",
                     persona=self.config.persona,
-                    max_words=reaction.OCCASION_MAX_WORDS,
                 ),
                 "cache_control": CACHE_CONTROL,
             },
@@ -1150,16 +1183,11 @@ class PromptBuilder:
                 "type": "text",
                 "text": render(
                     "system/occasion_tone.jinja",
-                    feeling=tone.feeling or feeling,
+                    feeling=tone.feeling,
                     instruction=tone.instruction,
                 ),
             },
         ]
-        payload = {
-            "fact": fact.text if fact else None,
-            "source_ids": citations.labels(citations.sources),
-            "recent_pet_remarks": [remark[:160] for remark in recent],
-        }
         if selection.character:
             payload["character"] = selection.character
         request = make_request(payload, system, response=reaction.Response)

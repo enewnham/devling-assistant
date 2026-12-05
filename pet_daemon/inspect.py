@@ -74,7 +74,9 @@ def commentary_requests(entries: Sequence[LogEntry]) -> list[CommentaryRequest]:
         data = entry.data
         key = (data.get("run_id"), data.get("observation_id"))
         event = data.get("event")
-        if event == "observation.request" and data.get("reason") != "story":
+        if data.get("reason") in {"story", "name"}:
+            continue
+        if event == "observation.request":
             item = requests.get(key)
             if item is None:
                 item = CommentaryRequest(entry, [])
@@ -90,7 +92,7 @@ def commentary_requests(entries: Sequence[LogEntry]) -> list[CommentaryRequest]:
             continue
         if item is None:
             continue
-        if event == "observation.response" and data.get("reason") != "story":
+        if event == "observation.response":
             item.attempts[-1].response = data["response"]
             item.speech = None
             content = data["response"].get("content", [])
@@ -107,7 +109,7 @@ def commentary_requests(entries: Sequence[LogEntry]) -> list[CommentaryRequest]:
                     item.outcome = "generated"
                 else:
                     item.outcome = "silent"
-        elif event == "observation.usage" and data.get("reason") != "story":
+        elif event == "observation.usage":
             item.attempts[-1].usage = data
         elif event == "observation.finished":
             item.outcome = data.get("outcome", item.outcome)

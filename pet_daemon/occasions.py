@@ -326,24 +326,30 @@ class Occasions:
                 if focus
                 else observed_at,
             )
-        if result and situation in {
-            SpeechSituation.ROUTINE,
+        if situation in {
             SpeechSituation.PROMPT,
             SpeechSituation.COMPLETION,
+            SpeechSituation.ROUTINE,
         }:
+            if result is None or (
+                isinstance(result.payload, ExecutionEvidence)
+                and not result.payload.progress
+            ):
+                return None
             fact = (
                 short_report(picked, result.observed_at)
                 if not selection.subject or not selection.subject.story.intent
                 else None
             )
         if fact is None and not sources:
-            if focus is None or not focus.turn_active:
-                return None
-            fact = "An agent is working."
+            return None
         return Occasion(
             fingerprint=occasion_fingerprint(*parts),
             fact=fact,
             situation=situation,
             expires_at=observed_at + OCCASION_SECONDS,
             sources=sources,
+            completion_report=report_prose(result)
+            if situation == SpeechSituation.COMPLETION and result
+            else None,
         )

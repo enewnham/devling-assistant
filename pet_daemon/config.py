@@ -73,7 +73,7 @@ class BehaviorConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     roaming: StrictBool = True
     roaming_size: tuple[Positive, Positive] = (320, 160)
-    automatic_speech_cooldown_seconds: Nonnegative = 90
+    automatic_speech_cooldown_seconds: Nonnegative = 300
     naps: StrictBool = True
     care: StrictBool = True
     sentiment_reactions: StrictBool = True

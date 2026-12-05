@@ -47,24 +47,26 @@ def request_reason(body: ModelRequest) -> str:
     content = body["messages"][0]["content"]
     if content.startswith("{") and "care" in json.loads(content):
         return "care"
-    if content.startswith("{") and "fact" in json.loads(content):
+    if content.startswith("{") and {"fact", "agent_report"}.intersection(
+        json.loads(content)
+    ):
         direction = body["system"][-1]["text"]
-        purpose = direction.split("This is a chance to ")[-1].rstrip(".")
+        purpose = direction.splitlines()[0]
         return {
-            "show interest in the work": "prompt",
-            "react to the new development": "routine",
-            "mark the result": "completion",
-            "celebrate the recovery": "completion",
-            "acknowledge the interruption": "completion",
-            "react to the setback": "failure",
-            "react to the struggle": "failure",
-            "keep the developer company": "check_in",
-            "keep the developer company during the wait": "check_in",
-            "keep the developer company in the quiet": "check_in",
-            "offer a brief moment of company": "care",
-            "invite the developer to take a brief break": "care",
-            "give a casual greeting": "care",
-            "react playfully to the quiet": "care",
+            "Take an interest in what the developer wants to do.": "prompt",
+            "Respond to what changed in the work.": "routine",
+            "React to one detail that matters for what the developer wanted.": "completion",
+            "Enjoy the part that is working again.": "completion",
+            "Acknowledge where the work stopped.": "completion",
+            "Acknowledge what went wrong.": "failure",
+            "Keep the developer company through the repeated difficulty.": "failure",
+            "Keep the developer company while the work waits for input.": "check_in",
+            "Keep the developer company while the operation runs.": "check_in",
+            "Keep the developer company during the lull in work.": "check_in",
+            "Keep the developer company.": "care",
+            "Invite the developer to take a short break.": "care",
+            "Say hello to the developer.": "care",
+            "Offer a little company during the quiet.": "care",
         }[purpose]
     if "The developer requested this recollection with a click." in content:
         return "click"
@@ -675,7 +677,9 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         )
         events = memory.recent_events()
         targets = memory.collection_targets()
-        last_attempt = self.daemon.application.attention.last_attempt
+        last_unsolicited_display = (
+            self.daemon.application.attention.last_unsolicited_display
+        )
         self.send({"kind": "clear_speech"})
         await self.packet(
             lambda packet: packet.get("text") == "" and packet.get("ttl") == 0
@@ -697,7 +701,10 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(memory.recent_events(), events)
         self.assertEqual(memory.collection_targets(), targets)
-        self.assertEqual(self.daemon.application.attention.last_attempt, last_attempt)
+        self.assertEqual(
+            self.daemon.application.attention.last_unsolicited_display,
+            last_unsolicited_display,
+        )
         await self.comment(SpeechReason.EXPLICIT, "Look at the parser")
         payload = self.requests[-1]["messages"][-1]["content"]
         self.assertNotIn("repetition", payload)
@@ -828,7 +835,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
     async def connect_repository_work(self) -> None:
         self.repositories.github_interval = 0
         self.config.behavior.automatic_speech_cooldown_seconds = 90
-        self.daemon.application.attention.last_attempt = self.daemon.clock()
+        self.daemon.application.attention.last_unsolicited_display = self.daemon.clock()
         self.event(
             "intent", repo=str(self.repository_path), goal="Improve parser persistence"
         )
@@ -928,7 +935,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
 
     async def finish_observation_after_other_session_changes(self) -> str:
         self.config.behavior.automatic_speech_cooldown_seconds = 90
-        self.daemon.application.attention.last_attempt = self.daemon.clock()
+        self.daemon.application.attention.last_unsolicited_display = self.daemon.clock()
         self.event("intent", session="focus", goal="Review parser behavior")
         self.event("intent", session="other", goal="Review the renderer")
         await self.wait_for(lambda: len(self.daemon.application.sessions.by_id) == 2)
@@ -986,7 +993,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         await self.repository_fixture()
         self.config.behavior.automatic_speech_cooldown_seconds = 90
-        self.daemon.application.attention.last_attempt = self.daemon.clock()
+        self.daemon.application.attention.last_unsolicited_display = self.daemon.clock()
         self.config.prompt_target_bytes = 1
         self.event(
             "session_start", session="repository", repo=str(self.repository_path)
@@ -1123,6 +1130,13 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.event("session_start", repo=str(self.repository_path))
         await self.wait_for_repository()
         await self.connect_repository_work()
+        self.event("progress", progress="Parser checks passed")
+        await self.wait_for(
+            lambda: any(
+                session.progress == "Parser checks passed"
+                for session in self.daemon.application.sessions.by_id.values()
+            )
+        )
         self.http_status = 500
         with self.assertLogs("pet-daemon", level="WARNING"):
             self.daemon.application.attention.next_observation = self.daemon.clock()
@@ -1180,7 +1194,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         await self.packet(lambda packet: packet.get("text") == self.speech)
         self.assertEqual(request_reason(self.requests[-1]), "care")
         self.assertIn(
-            "invite the developer to take a brief break",
+            "Invite the developer to take a short break.",
             self.requests[-1]["system"][-1]["text"],
         )
         self.send({"kind": "renderer", "event": "click"})
@@ -1458,6 +1472,13 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.speech_by_reason["routine"] = None
         self.event("tool_start", call="checks", tool="pytest")
         await self.wait_for(lambda: self.daemon.application.sessions.is_active)
+        self.event("progress", progress="Parser checks passed")
+        await self.wait_for(
+            lambda: any(
+                session.progress == "Parser checks passed"
+                for session in self.daemon.application.sessions.by_id.values()
+            )
+        )
         self.daemon.application.attention.next_observation = self.daemon.clock()
         await asyncio.wait_for(self.entered.wait(), 10)
         self.send({"kind": "renderer", "event": "click"})
@@ -1471,7 +1492,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         reasons = [request_reason(request) for request in self.requests]
         self.assertEqual(reasons, ["routine", "click"])
 
-    async def test_automatic_cooldown_allows_one_waiting_reminder_and_manual_speech(
+    async def test_automatic_cooldown_applies_to_waits_and_allows_manual_speech(
         self,
     ) -> None:
         self.use_clock()
@@ -1484,18 +1505,12 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
             lambda: self.daemon.application.attention.pending is not None
         )
         self.now += 2
-        await self.wait_for(lambda: self.daemon.application.attention.pending is None)
+        self.daemon.application.tick()
+        pending = require(self.daemon.application.attention.pending)
+        self.assertEqual(pending[0], SpeechReason.COMPLETION)
         self.assertEqual(len(self.requests), 1)
         self.event("intent", goal="Choose the next step")
-        await self.wait_for(
-            lambda: (
-                self.daemon.application.attention.pending is None
-                and self.daemon.application.sessions.is_active
-            )
-        )
-        self.event("waiting", call="question")
-        await self.packet(lambda packet: "text" in packet)
-        await self.wait_for(lambda: self.daemon.application.task is None)
+        await self.wait_for(lambda: self.daemon.application.sessions.is_active)
         self.event("waiting", call="question")
         await self.wait_for(
             lambda: (
@@ -1504,33 +1519,9 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
                 ].waiting
             )
         )
-        self.assertEqual(len(self.requests), 2)
+        self.assertEqual(len(self.requests), 1)
         self.send({"kind": "renderer", "event": "click"})
         await self.packet(lambda packet: "text" in packet)
-        self.assertEqual(len(self.requests), 3)
-
-    async def test_each_new_question_can_bypass_the_automatic_cooldown_once(
-        self,
-    ) -> None:
-        self.config.behavior.automatic_speech_cooldown_seconds = 90
-        self.event("waiting", call="first", progress="Choose a strategy")
-        await self.packet(lambda packet: "text" in packet)
-        await self.wait_for(lambda: self.daemon.application.task is None)
-        self.event("waiting", call="second", progress="Choose a target")
-        await self.packet(lambda packet: "text" in packet)
-        await self.wait_for(lambda: self.daemon.application.task is None)
-        self.assertEqual(len(self.requests), 2)
-        self.assertIn("Choose a strategy", self.requests[0]["messages"][-1]["content"])
-        self.assertIn("Choose a target", self.requests[1]["messages"][-1]["content"])
-        self.event("waiting", call="second", progress="Still choosing a target")
-        await self.wait_for(
-            lambda: (
-                self.daemon.application.sessions.by_id[
-                    SessionIdentity(source=SessionSource.COMMAND, native_id="one")
-                ].progress
-                == "Still choosing a target"
-            )
-        )
         self.assertEqual(len(self.requests), 2)
 
     async def test_new_question_discards_the_pending_reminder_for_the_first(
@@ -1951,15 +1942,16 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.event("tool_start", call="checks", tool="pytest")
         await self.wait_for(lambda: self.daemon.application.sessions.is_working)
         self.daemon.application.attention.next_observation = self.now
-        await self.packet(lambda packet: "text" in packet)
-        await self.wait_for(lambda: self.daemon.application.task is None)
+        await self.wait_for(
+            lambda: self.daemon.application.attention.next_observation > self.now
+        )
         self.now += 20
         self.daemon.application.attention.next_observation = self.now
         self.send_status(x=101)
         await self.wait_for(
             lambda: require(self.daemon.application.behavior.status).x == 101
         )
-        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(len(self.requests), 0)
         self.event("progress", progress="Parser checks passed")
         await self.wait_for(
             lambda: (
@@ -1971,7 +1963,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         )
         self.daemon.application.attention.next_observation = self.now
         await self.packet(lambda packet: "text" in packet)
-        self.assertEqual(len(self.requests), 2)
+        self.assertEqual(len(self.requests), 1)
 
     async def test_repeated_failures_request_speech_at_the_third_failure_without_command_history(
         self,
@@ -2513,7 +2505,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         self.config.behavior.automatic_speech_cooldown_seconds = 90
-        self.daemon.application.attention.last_attempt = self.daemon.clock()
+        self.daemon.application.attention.last_unsolicited_display = self.daemon.clock()
         self.slow = True
         self.event("intent", source="claude", goal="Repair tests")
         self.event("tool_start", source="claude", call="bad", tool="pytest")

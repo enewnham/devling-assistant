@@ -79,6 +79,10 @@ class SpeechReason(StrEnum):
     CLICK = "click"
     CARE = "care"
 
+    @property
+    def is_unsolicited(self) -> bool:
+        return self not in (SpeechReason.CLICK, SpeechReason.EXPLICIT)
+
 
 class SpeechSituation(StrEnum):
     PROMPT = "prompt"
@@ -104,7 +108,6 @@ class SpeechSituation(StrEnum):
     HANDOFF = "handoff"
     CONTRIBUTOR = "contributor"
     EXTERNAL_WAIT = "external_wait"
-    UNANSWERED = "unanswered"
     SHARED_SUCCESS = "shared_success"
     DIRECTION_CHANGE = "direction_change"
 

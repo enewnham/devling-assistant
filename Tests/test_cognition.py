@@ -39,6 +39,7 @@ from pet_daemon.domain import (
 )
 from pet_daemon.identity import SessionIdentity
 from pet_daemon.occasion import Occasion
+from pet_daemon.occasions import Occasions
 from pet_daemon.runtime import CareTrigger, HookEventKind, PetContext, SessionTrigger
 from pet_daemon.sessions.tracking import Sessions
 from pet_daemon.sources.hooks import HookEvent
@@ -271,12 +272,13 @@ class CognitionTests(unittest.IsolatedAsyncioTestCase):
         )
 
         result = await self.cognition.generate_commentary(
-            snapshot, selection, occasion=occasion, feeling="sad"
+            snapshot, selection, occasion=occasion
         )
 
         self.assertEqual(self.call_kinds, ["commentary"])
         self.assertEqual(result.speak, "I was starting to worry.")
         body = self.requests[-1][1]
+        self.assertIn("Your whole bubble is 3–9 words.", body["system"][0]["text"])
         self.assertIn("You are feeling relieved.", body["system"][1]["text"])
         self.assertNotIn("Refactor batch inserts", str(body))
         self.assertEqual(body["output_config"]["effort"], "medium")
@@ -284,36 +286,7 @@ class CognitionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["fact"], occasion.fact)
         self.assertEqual(payload["character"], character)
 
-    async def test_occasion_rewrites_a_multi_sentence_reaction(self) -> None:
-        snapshot = self.snapshot()
-        selection = self.attention.select(snapshot, SpeechReason.ROUTINE)
-        occasion = Occasion(
-            fingerprint="desktop-deck",
-            fact="The agent proposed deleting the old deck from the Desktop.",
-            situation=SpeechSituation.ROUTINE,
-            expires_at=self.clock() + 10,
-        )
-        quip = "That old deck has been judging us from the Desktop long enough."
-        self.responses.extend(
-            [
-                (
-                    {"speak": "The old deck is on the Desktop. It looks smug."},
-                    "end_turn",
-                ),
-                ({"speak": quip}, "end_turn"),
-            ]
-        )
-
-        result = await self.cognition.generate_commentary(
-            snapshot, selection, occasion=occasion
-        )
-
-        self.assertEqual(result.speak, quip)
-        self.assertEqual(len(self.requests), 2)
-        feedback = self.requests[-1][1]["messages"][-1]["content"]
-        self.assertIn("occasion_length", feedback)
-
-    async def test_occasion_speaks_the_rewrite_even_if_it_runs_long(self) -> None:
+    async def test_long_multi_sentence_reaction_keeps_the_first_draft(self) -> None:
         snapshot = self.snapshot()
         selection = self.attention.select(snapshot, SpeechReason.ROUTINE)
         occasion = Occasion(
@@ -323,28 +296,23 @@ class CognitionTests(unittest.IsolatedAsyncioTestCase):
             expires_at=self.clock() + 10,
         )
         draft = (
-            "That old deck has been perched on your Desktop for so long that "
+            "That old deck has been perched on your Desktop for so long. "
             "I half expected it to start charging us rent."
         )
-        rewrite = "That deck has been judging us. It can judge from the Trash."
-        self.responses.extend(
-            [({"speak": draft}, "end_turn"), ({"speak": rewrite}, "end_turn")]
-        )
+        self.responses.append(({"speak": draft}, "end_turn"))
 
         result = await self.cognition.generate_commentary(
             snapshot, selection, occasion=occasion
         )
 
-        self.assertEqual(result.speak, rewrite)
-        self.assertEqual(len(self.requests), 2)
-        feedback = self.requests[-1][1]["messages"][-1]["content"]
-        self.assertIn("occasion_length", feedback)
+        self.assertEqual(result.speak, draft)
+        self.assertEqual(len(self.requests), 1)
 
-    async def test_prose_occasion_uses_one_cited_statement_from_the_story(self) -> None:
-        report_text = (
-            "Removed a redundant retry. This paragraph describes several other things."
+    async def test_work_occasion_pairs_the_request_with_the_cited_report(self) -> None:
+        outcome = (
+            "The batch inserts share one transaction. Verification is still pending."
         )
-        fact = "The agent reported removing a redundant retry."
+        report_text = "Reviewed the deployment checklist. " * 30 + "\n\n" + outcome
         self.clock.advance(1)
         self.handle(
             {
@@ -363,17 +331,13 @@ class CognitionTests(unittest.IsolatedAsyncioTestCase):
 
         def story_answer() -> dict[str, object]:
             payload = json.loads(self.story_requests[-1][1]["messages"][0]["content"])
-            evidence = payload["current_moment"]["evidence"]
-            label = next(
-                item["id"] for item in evidence if item.get("text") == report_text
-            )
             return {
                 "intent": {
                     "text": "Refactor batch inserts.",
                     "sources": [payload["current_work"]["latest_request_source"]],
                 },
                 "decisions": [],
-                "progress": [{"text": fact, "sources": [label]}],
+                "progress": [],
             }
 
         self.story_response = story_answer
@@ -382,26 +346,25 @@ class CognitionTests(unittest.IsolatedAsyncioTestCase):
         )
         snapshot = self.snapshot()
         selection = self.attention.select(snapshot, SpeechReason.COMPLETION)
-        occasion = Occasion(
-            fingerprint="completion",
-            fact=None,
-            situation=SpeechSituation.COMPLETION,
-            expires_at=self.clock() + 10,
-            sources=(source,),
+        occasion = require(
+            Occasions(self.memory, self.sessions).select(selection, None)
         )
 
         result = await self.cognition.generate_commentary(
-            snapshot, selection, occasion=occasion, feeling="curious"
+            snapshot, selection, occasion=occasion
         )
 
         self.assertEqual(self.call_kinds, ["story", "commentary"])
         self.assertEqual(result.mentions, (source,))
         body = self.requests[-1][1]
-        self.assertIn("You are feeling curious.", body["system"][1]["text"])
+        self.assertNotIn("You are feeling curious.", body["system"][1]["text"])
         payload = json.loads(body["messages"][0]["content"])
-        self.assertEqual(payload["fact"], fact)
-        self.assertNotIn(report_text, str(payload))
-        self.assertNotIn("Refactor batch inserts", str(payload))
+        self.assertEqual(
+            payload["agent_report"],
+            {"text": "[omitted] " + outcome, "source_ids": ["s1"]},
+        )
+        self.assertIn("Refactor batch inserts", payload["developer_request"]["text"])
+        self.assertEqual(payload["developer_request"]["source_ids"], ["s2"])
 
     async def test_custom_persona_keeps_shared_work_identity(self) -> None:
         persona = "You are a gentle, curious woodland companion."

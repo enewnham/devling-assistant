@@ -23,10 +23,8 @@ from pet_daemon.runtime import (
     CareTrigger,
     FailureSnapshot,
     PetContext,
-    ReactionTrigger,
     SessionTrigger,
 )
-from pet_daemon.sessions.reactions import ReactionKind, SessionReaction
 from pet_daemon.storage.memory import SourceAttention
 from pet_daemon.work import WorkStory, WorkSubject
 from pet_daemon.work.evidence import CommentaryEvidence, UserIntent
@@ -706,28 +704,26 @@ class AttentionTests(unittest.TestCase):
             ),
         )
 
-    def test_cooldown_preserves_waiting_and_user_requests(self) -> None:
+    def test_cooldown_keeps_due_completion_until_it_can_speak(self) -> None:
         self.attention.mark_scheduled()
-        self.assertFalse(self.attention.can_speak(SpeechReason.ROUTINE))
-        self.assertTrue(self.attention.can_speak(SpeechReason.CLICK))
-        self.assertTrue(
-            self.attention.can_speak(
-                SpeechReason.CHECK_IN,
-                ReactionTrigger(
-                    reaction=SessionReaction(
-                        kind=ReactionKind.WAITING,
-                        session=SessionIdentity(
-                            source=SessionSource.COMMAND, native_id="parser"
-                        ),
-                        generation=1,
-                        activity=Activity.COMMAND,
-                        serial=1,
-                    )
-                ),
-            )
+        self.assertTrue(self.attention.can_speak_automatically())
+        self.attention.last_unsolicited_display = self.now
+        self.attention.queue(SpeechReason.COMPLETION)
+        self.now += 2
+        snapshot = self.snapshot()
+        self.assertIsNone(self.attention.request(snapshot))
+        self.assertEqual(
+            require(self.attention.request(snapshot, clicked=True)).reason,
+            SpeechReason.CLICK,
+        )
+        self.assertEqual(
+            require(self.attention.request(snapshot, manual=("Report", None))).reason,
+            SpeechReason.EXPLICIT,
         )
         self.now = self.config.behavior.automatic_speech_cooldown_seconds
-        self.assertTrue(self.attention.can_speak(SpeechReason.ROUTINE))
+        self.assertEqual(
+            require(self.attention.request(snapshot)).reason, SpeechReason.COMPLETION
+        )
 
     def test_considered_subjects_stay_quiet_after_restoring_history(self) -> None:
         snapshot = self.snapshot(

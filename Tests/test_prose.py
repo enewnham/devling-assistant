@@ -1,6 +1,6 @@
 import unittest
 
-from pet_daemon.prose import prose_text, work_prose
+from pet_daemon.prose import completion_passage, prose_text, work_prose
 
 
 class WorkProseTests(unittest.TestCase):
@@ -109,6 +109,30 @@ Checked the interactions.
         result = work_prose("word " * 100, 45)
         self.assertLessEqual(len(result), 45)
         self.assertTrue(result.endswith("[omitted]"))
+
+    def test_completion_keeps_short_report_even_when_the_request_matches_late(
+        self,
+    ) -> None:
+        report = "Checked the logs. The cache still needs a restart."
+        self.assertEqual(completion_passage(report, "Restart the cache", 600), report)
+
+    def test_completion_keeps_an_early_answer_and_its_qualification(self) -> None:
+        answer = "Adjusted the parser. I could only verify it locally."
+        report = answer + "\n\n" + "Checked the logs. " * 60
+        excerpt = completion_passage(report, "Verify the parser", 600)
+        self.assertTrue(excerpt.startswith(answer))
+        self.assertTrue(excerpt.endswith("[omitted]"))
+        self.assertLessEqual(len(excerpt), 600)
+
+    def test_completion_matches_within_one_long_paragraph(self) -> None:
+        outcome = "The renderer confirmed the displayed bubble. Silent attempts leave the timer alone."
+        report = "Inspected the old message. " * 40 + outcome
+        self.assertEqual(
+            completion_passage(
+                report, "Measure spacing from the last displayed bubble", 600
+            ),
+            "[omitted] " + outcome,
+        )
 
     def test_omits_empty_inputs(self) -> None:
         self.assertEqual(work_prose(None), "")
