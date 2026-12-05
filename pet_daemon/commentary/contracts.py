@@ -2,7 +2,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol, TypedDict
 
-from anthropic.types import TextBlockParam, ThinkingConfigDisabledParam
+from anthropic.types import (
+    TextBlockParam,
+    ThinkingConfigAdaptiveParam,
+    ThinkingConfigDisabledParam,
+)
 from pydantic import BaseModel
 
 from ..types import JSONObject
@@ -34,7 +38,7 @@ class ModelRequest(TypedDict):
     model: str
     max_tokens: int
     timeout: float
-    thinking: ThinkingConfigDisabledParam
+    thinking: ThinkingConfigDisabledParam | ThinkingConfigAdaptiveParam
     system: Sequence[TextBlockParam]
     messages: list[UserMessage]
     output_config: OutputConfig

@@ -1276,7 +1276,11 @@ class CognitionTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         await self.generate_commentary()
-        schema = self.story_requests[0][1]["output_config"]["format"]["schema"]
+        body = self.story_requests[0][1]
+        self.assertEqual(body["thinking"], {"type": "adaptive"})
+        self.assertEqual(body["output_config"]["effort"], "low")
+        self.assertEqual(body["max_tokens"], 8192)
+        schema = body["output_config"]["format"]["schema"]
         self.assertEqual(schema, anthropic.transform_schema(StoryResponse))
         statement = schema["$defs"]["NarrativeStatement"]
         self.assertEqual(statement["properties"]["text"]["type"], "string")

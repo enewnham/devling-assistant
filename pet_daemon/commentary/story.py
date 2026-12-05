@@ -509,8 +509,9 @@ def prepare(
         context.payload(citations, memory.clock()),
         [{"type": "text", "text": render("system/story.jinja")}],
         response=StoryResponse,
-        min_tokens=1400,
+        min_tokens=8192,
     )
+    request["thinking"] = {"type": "adaptive"}
     return WorkNarrativeRequest(
         subject_id=subject.id if subject else root,
         revision=semantic_revision(subject.story) if subject else "",
