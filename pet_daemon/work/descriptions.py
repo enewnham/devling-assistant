@@ -1,8 +1,8 @@
 from collections.abc import Sequence
 
-from ..domain import SpeechSituation
+from ..domain import SpeechSituation, WaitingKind
 from ..prose import duration, work_prose
-from ..runtime import AgentSessionStatus, WaitingKind
+from ..runtime import AgentSessionStatus
 from .history import report_prose
 from .models import ExecutionEvidence, ProgressEvidence, SessionReport
 

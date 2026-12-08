@@ -18,11 +18,12 @@ from .behavior.controller import Behavior
 from .behavior.sprites import Pack
 from .commentary import AnthropicModelClient, Cognition
 from .config import Config
+from .domain import WaitingKind
 from .logging import get_logger
 from .mcp_sessions import SessionPublisher
 from .naming import SessionNaming
 from .notifications import Notifications
-from .runtime import HookEvent, RandomSource, WaitingKind
+from .runtime import HookEvent, RandomSource
 from .sessions.processes import ProcessTracker
 from .sessions.reactions import SessionReactions
 from .sessions.tracking import Sessions

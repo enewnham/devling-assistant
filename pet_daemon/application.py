@@ -26,6 +26,7 @@ from .domain import (
     CareKind,
     DeliveryStatus,
     ExecutionOutcome,
+    HookEventKind,
     SpeechReason,
     SpeechSituation,
 )
@@ -44,7 +45,6 @@ from .prose import work_prose
 from .runtime import (
     CareTrigger,
     HookEvent,
-    HookEventKind,
     OverlayPacket,
     PetContext,
     RandomSource,

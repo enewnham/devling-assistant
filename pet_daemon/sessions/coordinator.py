@@ -2,10 +2,10 @@ from collections.abc import Callable
 
 from ..behavior.controller import Behavior
 from ..config import Config
-from ..domain import PetState, SpeechReason
+from ..domain import HookEventKind, PetState, SpeechReason
 from ..identity import SessionIdentity
 from ..logging import get_logger
-from ..runtime import HookEvent, HookEventKind, RandomSource, ReactionTrigger, Trigger
+from ..runtime import HookEvent, RandomSource, ReactionTrigger, Trigger
 from ..sentiment import (
     COOLDOWN_SECONDS,
     DUPLICATE_SECONDS,

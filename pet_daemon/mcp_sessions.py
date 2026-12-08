@@ -7,9 +7,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from .domain import ExecutionOutcome, ProcessStatus
+from .domain import ExecutionOutcome, ProcessStatus, WaitingKind
 from .identity import SessionIdentity
-from .runtime import AgentSessionStatus, FailureSnapshot, WaitingKind
+from .runtime import AgentSessionStatus, FailureSnapshot
 
 PUBLISH_SECONDS = 5
 FRESH_SECONDS = 15

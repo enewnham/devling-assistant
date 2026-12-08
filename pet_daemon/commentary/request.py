@@ -9,17 +9,13 @@ from pydantic import BaseModel, Field
 
 from ..attention import AttentionSelection
 from ..config import DEFAULT_PERSONA, Config
-from ..domain import (
-    ExecutionOutcome,
-    SpeechReason,
-    SpeechSituation,
-)
+from ..domain import ExecutionOutcome, SpeechReason, SpeechSituation, WaitingKind
 from ..harness_text import clean_text
 from ..identity import SessionIdentity
 from ..occasion import OCCASION_TONE, Occasion
 from ..prompts import request_excerpt
 from ..prose import completion_passage, duration, prose_text, work_prose
-from ..runtime import PetContext, WaitingKind
+from ..runtime import PetContext
 from ..work.evidence import (
     CommentaryEvidence,
     ExecutionStatus,

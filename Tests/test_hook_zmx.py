@@ -6,12 +6,14 @@ from collections.abc import Mapping
 from unittest import mock
 
 from pet_daemon.cli import hook
-from pet_daemon.runtime import ProcessIdentity
+from pet_daemon.sessions.process_table import ProcessRecord
 from pet_daemon.sessions.terminals import KittyWindow, thread_zmx_session
 
 THREAD = "01a1dcfb-9a6a-7e03-9aff-451fb781cd72"
 PAYLOAD = {"session_id": THREAD, "prompt": "Fix it", "cwd": "/tmp"}
-CLIENT = ProcessIdentity(pid=20, started="start")
+CLIENT = ProcessRecord(
+    pid=20, started="start", parent=1, is_zombie=False, executable=None, argv=()
+)
 
 
 def window(title: str, *cmdline: str) -> KittyWindow:
@@ -29,7 +31,7 @@ CODEX_WINDOW = window(
 
 def run_hook(
     source: str,
-    owner: ProcessIdentity | None,
+    owner: ProcessRecord | None,
     payload: Mapping[str, object],
     windows: list[KittyWindow],
 ) -> list[dict[str, object]]:

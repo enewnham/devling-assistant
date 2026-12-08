@@ -1,8 +1,8 @@
 import unittest
 
-from pet_daemon.domain import SessionSource
+from pet_daemon.domain import SessionSource, WaitingKind
 from pet_daemon.identity import SessionIdentity
-from pet_daemon.runtime import HookPacket, WaitingKind
+from pet_daemon.runtime import HookPacket
 from pet_daemon.sessions.reactions import (
     ReactionKind,
     SessionReaction,

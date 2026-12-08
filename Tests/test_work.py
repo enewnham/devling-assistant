@@ -11,13 +11,14 @@ from pet_daemon.domain import (
     CollectionKind,
     EvidenceSource,
     ExecutionOutcome,
+    HookEventKind,
     LinkRelationship,
     PullRequestState,
     SessionSource,
 )
 from pet_daemon.identity import SessionIdentity
 from pet_daemon.repository_identity import LocalRepository, RemoteRepository
-from pet_daemon.runtime import HookEvent, HookEventKind
+from pet_daemon.runtime import HookEvent
 from pet_daemon.sessions.tracking import Sessions
 from pet_daemon.sources.hooks import normalize_hook
 from pet_daemon.storage.memory import Memory

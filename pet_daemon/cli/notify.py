@@ -10,7 +10,7 @@ import time
 from collections.abc import Mapping
 
 from ..domain import SessionSource
-from ..sessions.processes import discover_owner
+from ..sessions.process_table import discover_owner
 from ..transport import MAX_DATAGRAM_BYTES, SOCKET_BUFFER_BYTES
 
 
@@ -117,7 +117,7 @@ def main() -> None:
     if payload.get("kind") == "event":
         owner = discover_owner(SessionSource.COMMAND)
         if owner:
-            payload["owner"] = owner.packet()
+            payload["owner"] = owner.identity_packet()
     sent = send(payload)
     if args.command in ("clear-memory", "clear-speech") and not sent:
         parser.exit(1, f"pet-notify: could not send {args.command} to the pet daemon\n")

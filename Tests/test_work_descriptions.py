@@ -1,6 +1,5 @@
-from pet_daemon.domain import SpeechSituation
+from pet_daemon.domain import SpeechSituation, WaitingKind
 from pet_daemon.identity import SessionIdentity
-from pet_daemon.runtime import WaitingKind
 from pet_daemon.work.descriptions import describe_occasion, short_report
 from pet_daemon.work.models import ProgressEvidence, ReportContext, SessionReport
 from Tests.fixtures import session_snapshot

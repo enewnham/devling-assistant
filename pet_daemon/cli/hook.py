@@ -1,4 +1,8 @@
-"""Forward native agent hook metadata to the pet daemon."""
+"""Forward native agent hook metadata to the pet daemon.
+
+Harnesses cap hook runtime, so this entrypoint builds the wire packet from domain
+values and leaves validation to the daemon. It must not import daemon models.
+"""
 
 import argparse
 import json
@@ -8,9 +12,8 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from ..domain import ExecutionOutcome, SessionSource
-from ..runtime import HookEvent, HookEventKind, WaitingKind
-from ..sessions.processes import discover_owner
+from ..domain import ExecutionOutcome, HookEventKind, SessionSource, WaitingKind
+from ..sessions.process_table import discover_owner
 from ..sessions.terminals import kitty_windows, thread_zmx_session
 from .notify import send
 
@@ -129,7 +132,9 @@ def execution_result(
     return normalized_event, outcome
 
 
-def update(source: str, event: str, payload: Mapping[str, object]) -> HookEvent | None:
+def update(
+    source: str, event: str, payload: Mapping[str, object]
+) -> dict[str, object] | None:
     # Grok also fires Stop when a session closes; only end_turn reports a turn.
     if source == "grok" and event == "Stop" and payload.get("reason") != "end_turn":
         return None
@@ -210,29 +215,36 @@ def update(source: str, event: str, payload: Mapping[str, object]) -> HookEvent 
     ):
         reported = string(payload.get("last_assistant_message"))
         progress = reported or None
-    return HookEvent(
-        zmx_session=string(payload.get("zmx_session"), os.environ.get("ZMX_SESSION"))
+    fields = {
+        "zmx_session": string(payload.get("zmx_session"), os.environ.get("ZMX_SESSION"))
         or None,
-        tab_title=string(payload.get("tab_title")) or None,
-        labels={str(k): str(v) for k, v in object_value(payload.get("labels")).items()},
-        source=source_kind,
-        capture_at=time.time(),
-        session=session,
-        event=normalized_event,
-        repo=repo,
-        repository=string(payload.get("repository")) or None,
-        branch=string(payload.get("branch")) or None,
-        pull_request=string(payload.get("pull_request")) or None,
-        parent=parent if parent and parent != session else None,
-        turn=turn or None,
-        call=call or None,
-        tool_name=tool_name or None,
-        tool=tool or None,
-        goal=goal,
-        progress=progress,
-        waiting_kind=waiting_kind,
-        outcome=outcome,
-    )
+        "tab_title": string(payload.get("tab_title")) or None,
+        "capture_at": time.time(),
+        "repo": repo,
+        "repository": string(payload.get("repository")) or None,
+        "branch": string(payload.get("branch")) or None,
+        "pull_request": string(payload.get("pull_request")) or None,
+        "parent": parent if parent and parent != session else None,
+        "turn": turn or None,
+        "call": call or None,
+        "tool_name": tool_name or None,
+        "tool": tool or None,
+        "goal": goal,
+        "progress": progress,
+        "waiting_kind": waiting_kind,
+        "outcome": outcome,
+    }
+    packet: dict[str, object] = {
+        "kind": "event",
+        "source": source_kind,
+        "session": session,
+        "event": normalized_event,
+        **{name: value for name, value in fields.items() if value is not None},
+    }
+    labels = {str(k): str(v) for k, v in object_value(payload.get("labels")).items()}
+    if labels:
+        packet["labels"] = labels
+    return packet
 
 
 def main() -> None:
@@ -250,17 +262,20 @@ def main() -> None:
         payload = {}
     hook = update(args.source, args.event, payload)
     if hook is not None:
-        owner = discover_owner(hook.source)
-        hook.owner = owner
-        if hook.source == SessionSource.CODEX and owner is None:
+        source = SessionSource(args.source)
+        owner = discover_owner(source)
+        if owner is not None:
+            hook["owner"] = owner.identity_packet()
+        elif source == SessionSource.CODEX:
             # Skip the daemon's inherited env; its ZMX_SESSION names whichever session launched it.
             thread = string(payload.get("session_id"))
-            hook.zmx_session = (
-                string(payload.get("zmx_session"))
-                or thread_zmx_session(thread, kitty_windows())
-                or None
+            zmx_session = string(payload.get("zmx_session")) or thread_zmx_session(
+                thread, kitty_windows()
             )
-        send(hook.packet())
+            hook.pop("zmx_session", None)
+            if zmx_session:
+                hook["zmx_session"] = zmx_session
+        send(hook)
     print("{}")
 
 

@@ -8,14 +8,9 @@ from unittest.mock import patch
 
 from pet_daemon.domain import ProcessStatus, SessionSource
 from pet_daemon.identity import SessionIdentity
-from pet_daemon.sessions.processes import (
-    ProcessIdentity,
-    ProcessRecord,
-    ProcessTracker,
-    discover_owner,
-    probe,
-    process_identity,
-)
+from pet_daemon.runtime import ProcessIdentity
+from pet_daemon.sessions.process_table import ProcessRecord, discover_owner
+from pet_daemon.sessions.processes import ProcessTracker, probe, process_identity
 from pet_daemon.sessions.tracking import Sessions, SessionUpdate
 
 
@@ -124,7 +119,7 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
             }
         )
         with patch(
-            "pet_daemon.sessions.processes._process",
+            "pet_daemon.sessions.processes.read_process",
             side_effect=OSError("process query failed"),
         ):
             results = await ProcessTracker().refresh(sessions.process_owners())
@@ -144,16 +139,12 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
             10: record(10, 1, "/bin/zsh"),
         }
         with ancestry(rows):
-            self.assertEqual(
-                discover_owner(SessionSource.CLAUDE, pid=30), rows[20].identity
-            )
+            self.assertEqual(discover_owner(SessionSource.CLAUDE, pid=30), rows[20])
             self.assertIsNone(discover_owner(SessionSource.GROK, pid=30))
             rows[20] = record(20, 10, "/usr/bin/codex", "app-server")
             self.assertIsNone(discover_owner(SessionSource.CODEX, pid=30))
             rows[20] = record(20, 10, "/usr/bin/codex", "exec", "task")
-            self.assertEqual(
-                discover_owner(SessionSource.CODEX, pid=30), rows[20].identity
-            )
+            self.assertEqual(discover_owner(SessionSource.CODEX, pid=30), rows[20])
 
     def test_grok_owner_is_the_closest_interactive_grok_above_its_host_server(
         self,
@@ -177,7 +168,7 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
                 }
                 with ancestry(rows):
                     self.assertEqual(
-                        discover_owner(SessionSource.GROK, pid=40), rows[20].identity
+                        discover_owner(SessionSource.GROK, pid=40), rows[20]
                     )
                     self.assertIsNone(discover_owner(SessionSource.CLAUDE, pid=40))
 
@@ -202,7 +193,7 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
             30: record(30, 20, "python", "hook"),
             20: record(20, 1, "bash", "examples/pet-run"),
         }
-        owner = rows[20].identity
+        owner = rows[20]
         with ancestry(rows):
             with patch.dict(
                 os.environ, {"PET_OWNER_PID": "20", "PET_OWNER_STARTED": owner.started}
@@ -231,7 +222,8 @@ def record(
 ) -> ProcessRecord:
     arguments = tuple(str(argument) for argument in argv)
     return ProcessRecord(
-        identity=ProcessIdentity(pid=pid, started=f"started-{pid}"),
+        pid=pid,
+        started=f"started-{pid}",
         parent=parent,
         is_zombie=is_zombie,
         executable=binary or Path(arguments[0]),
@@ -242,7 +234,7 @@ def record(
 def ancestry(rows: dict[int, ProcessRecord]) -> contextlib.ExitStack:
     stack = contextlib.ExitStack()
     stack.enter_context(
-        patch("pet_daemon.sessions.processes._process", side_effect=rows.get)
+        patch("pet_daemon.sessions.process_table.read_process", side_effect=rows.get)
     )
     stack.enter_context(patch.dict(os.environ, {}, clear=True))
     return stack

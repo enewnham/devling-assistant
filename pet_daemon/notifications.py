@@ -16,8 +16,9 @@ from typing import Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .domain import WaitingKind
 from .logging import get_logger
-from .runtime import HookEvent, WaitingKind
+from .runtime import HookEvent
 from .workstream_marks import MarkPriority, MarkStatus
 
 log = get_logger("pet-daemon")

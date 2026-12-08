@@ -1,4 +1,6 @@
 import ast
+import subprocess
+import sys
 import unittest
 from collections.abc import Iterator
 from pathlib import Path
@@ -33,6 +35,28 @@ class ArchitectureTests(unittest.TestCase):
                         ),
                         f"{path.relative_to(ROOT)} imports {module}",
                     )
+
+    def test_hook_entrypoint_loads_no_daemon_frameworks(self) -> None:
+        # Harnesses cap hook runtime; these imports cost most of it on a loaded machine.
+        loaded = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys, pet_daemon.cli.hook; print(*sys.modules, sep='\\n')",
+            ],
+            cwd=ROOT.parent,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
+        forbidden = {
+            "pydantic",
+            "asyncio",
+            "pet_daemon.runtime",
+            "pet_daemon.identity",
+            "pet_daemon.sessions.processes",
+        }
+        self.assertEqual(forbidden & set(loaded), set())
 
     def test_work_rules_depend_on_domain_values_and_repository_ports(self) -> None:
         self.assert_import_boundary(

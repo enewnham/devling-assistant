@@ -36,6 +36,8 @@ through summarization.
 ## Follow the work
 
 - **Agent input:** [scripts/pet-hook](scripts/pet-hook) adapts coding tool events.
+  It builds wire packets from domain values without importing daemon models, so it
+  returns within harness hook timeouts on a loaded machine.
   [bin/pet-notify](bin/pet-notify) sends commands. [examples/](examples/) contains
   coding tool hook configurations and a command wrapper.
   [pet_daemon/user_text.py](pet_daemon/user_text.py) extracts bounded user prose for sentiment scoring.
@@ -49,7 +51,8 @@ through summarization.
   owns message IDs, renderer acknowledgment, and bounded retries.
 - **Activity and animation:** [pet_daemon/sessions/tracking.py](pet_daemon/sessions/tracking.py)
   tracks turns, tool calls, and runtime presence. [pet_daemon/sessions/processes.py](pet_daemon/sessions/processes.py)
-  verifies process identities and liveness. [pet_daemon/behavior/controller.py](pet_daemon/behavior/controller.py)
+  verifies process identities and liveness from the libproc reads in
+  [pet_daemon/sessions/process_table.py](pet_daemon/sessions/process_table.py). [pet_daemon/behavior/controller.py](pet_daemon/behavior/controller.py)
   controls movement, gestures, and naps.
   [pet_daemon/sentiment.py](pet_daemon/sentiment.py) scores user prose with VADER using the
   [bundled lexicon](pet_daemon/data/README.md). The activity coordinator selects sentiment reactions and cooldowns.

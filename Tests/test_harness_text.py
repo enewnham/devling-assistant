@@ -2,13 +2,12 @@ import json
 import unittest
 from pathlib import Path
 
-from pet_daemon.cli.hook import update
 from pet_daemon.cli.notify import encode
 from pet_daemon.domain import SessionSource
 from pet_daemon.harness_text import clean_text
 from pet_daemon.prose import prose_text
 from pet_daemon.user_text import sentiment_excerpt
-from Tests.fixtures import require
+from Tests.fixtures import hook_event, require
 
 FIXTURES = Path(__file__).parent / "fixtures" / "harness_text"
 
@@ -16,12 +15,10 @@ FIXTURES = Path(__file__).parent / "fixtures" / "harness_text"
 class HarnessTextTests(unittest.TestCase):
     def test_claude_handback_preserves_findings_before_prose_pruning(self) -> None:
         text = (FIXTURES / "claude-handback.txt").read_text()
-        hook = require(
-            update(
-                "claude",
-                "UserPromptSubmit",
-                {"session_id": "review", "prompt": text},
-            )
+        hook = hook_event(
+            "claude",
+            "UserPromptSubmit",
+            {"session_id": "review", "prompt": text},
         )
         self.assertEqual(hook.goal, text)
         goal = clean_text(hook.source, require(hook.goal))
@@ -74,12 +71,10 @@ class HarnessTextTests(unittest.TestCase):
             with self.subTest(prefix=prefix):
                 text = prefix + header + body
                 self.assertEqual(clean_text(SessionSource.CODEX, text), body)
-                hook = require(
-                    update(
-                        "codex",
-                        "Stop",
-                        {"session_id": "review", "last_assistant_message": text},
-                    )
+                hook = hook_event(
+                    "codex",
+                    "Stop",
+                    {"session_id": "review", "last_assistant_message": text},
                 )
                 self.assertEqual(hook.progress, text)
 

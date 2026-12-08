@@ -1,7 +1,9 @@
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TypedDict, Unpack
 
+from pet_daemon.cli.hook import update
 from pet_daemon.commentary.contracts import ModelRequest
 from pet_daemon.commentary.observations import event_text
 from pet_daemon.domain import (
@@ -10,20 +12,22 @@ from pet_daemon.domain import (
     PetState,
     ProcessStatus,
     SessionSource,
+    WaitingKind,
 )
 from pet_daemon.identity import SessionIdentity
 from pet_daemon.runtime import (
     ActiveTool,
     AgentSessionStatus,
     FailureSnapshot,
+    HookEvent,
     PetContext,
     ProcessIdentity,
     SessionActivity,
     Trigger,
     UserSentiment,
-    WaitingKind,
 )
 from pet_daemon.sessions.tracking import Sessions
+from pet_daemon.sources.hooks import normalize_hook
 from pet_daemon.storage import Memory
 from pet_daemon.work import WorkSubject
 
@@ -187,3 +191,8 @@ def capture_snapshot(
 def require[T](value: T | None) -> T:
     assert value is not None
     return value
+
+
+def hook_event(source: str, event: str, payload: Mapping[str, object]) -> HookEvent:
+    """Adapt a provider hook and parse its packet as the daemon receives it."""
+    return require(normalize_hook(require(update(source, event, payload))))

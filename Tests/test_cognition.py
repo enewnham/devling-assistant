@@ -32,6 +32,7 @@ from pet_daemon.commentary.usage import collect_usage
 from pet_daemon.config import Config, PersonaExamples
 from pet_daemon.domain import (
     CareKind,
+    HookEventKind,
     PetState,
     SessionSource,
     SpeechReason,
@@ -40,7 +41,7 @@ from pet_daemon.domain import (
 from pet_daemon.identity import SessionIdentity
 from pet_daemon.occasion import Occasion
 from pet_daemon.occasions import Occasions
-from pet_daemon.runtime import CareTrigger, HookEventKind, PetContext, SessionTrigger
+from pet_daemon.runtime import CareTrigger, PetContext, SessionTrigger
 from pet_daemon.sessions.tracking import Sessions
 from pet_daemon.sources.hooks import HookEvent
 from pet_daemon.storage import Memory

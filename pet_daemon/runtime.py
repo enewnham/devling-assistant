@@ -18,35 +18,14 @@ from .domain import (
     Activity,
     CareKind,
     ExecutionOutcome,
+    HookEventKind,
     PetState,
     ProcessStatus,
     SessionSource,
+    WaitingKind,
 )
 from .identity import SessionIdentity
 from .types import JSONObject
-
-
-class HookEventKind(StrEnum):
-    SESSION_START = "session_start"
-    SESSION_END = "session_end"
-    INTENT = "intent"
-    TOOL_START = "tool_start"
-    TOOL_DONE = "tool_done"
-    TOOL_ERROR = "tool_error"
-    TURN_DONE = "turn_done"
-    TURN_ERROR = "turn_error"
-    INTERRUPT = "interrupt"
-    SUBAGENT_START = "subagent_start"
-    SUBAGENT_DONE = "subagent_done"
-    PROGRESS = "progress"
-    WAITING = "waiting"
-
-
-class WaitingKind(StrEnum):
-    PERMISSION_CHECK = "permission_check"
-    PERMISSION = "permission"
-    QUESTION = "question"
-
 
 type ProcessPacket = dict[str, object]
 type HookPacket = dict[str, object]

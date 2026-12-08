@@ -9,12 +9,12 @@ from pet_daemon.domain import (
     Activity,
     DeliveryStatus,
     ExecutionOutcome,
+    HookEventKind,
     SessionSource,
     SpeechReason,
 )
 from pet_daemon.identity import SessionIdentity
 from pet_daemon.repository_identity import RemoteRepository
-from pet_daemon.runtime import HookEventKind
 from pet_daemon.sessions.tracking import Sessions
 from pet_daemon.sources.hooks import HookEvent, normalize_hook
 from pet_daemon.storage import Memory

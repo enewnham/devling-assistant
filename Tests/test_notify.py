@@ -22,19 +22,15 @@ from pet_daemon.commentary.story import prepare
 from pet_daemon.config import Config
 from pet_daemon.domain import (
     ExecutionOutcome,
+    HookEventKind,
     ModelPurpose,
     SessionSource,
     SpeechReason,
     SpeechSituation,
-)
-from pet_daemon.identity import SessionIdentity
-from pet_daemon.runtime import (
-    HookEvent,
-    HookEventKind,
-    ProcessIdentity,
-    ProcessPacket,
     WaitingKind,
 )
+from pet_daemon.identity import SessionIdentity
+from pet_daemon.runtime import HookEvent, ProcessIdentity, ProcessPacket
 from pet_daemon.sessions.tracking import Sessions
 from pet_daemon.sources.hooks import normalize_hook
 from pet_daemon.storage import Memory
@@ -1138,12 +1134,12 @@ class HookTranslationTests(unittest.TestCase):
             ),
         ):
             with self.subTest(source=source, event=event):
-                hook = require(update(source, event, payload))
-                self.assertIsInstance(hook, HookEvent)
+                packet = require(update(source, event, payload))
+                hook = require(normalize_hook(packet))
                 self.assertIs(hook.source, SessionSource(source))
                 self.assertIs(hook.event, HookEventKind.WAITING)
                 self.assertIs(hook.waiting_kind, kind)
-                self.assertEqual(normalize_hook(hook.packet()), hook)
+                self.assertEqual(hook.packet(), packet)
                 if source == "grok":
                     self.assertEqual(hook.progress, "Which parser?")
 
@@ -1156,12 +1152,11 @@ class HookTranslationTests(unittest.TestCase):
             with self.subTest(source=source):
                 empty = require(update(source, intent, {**identity, "prompt": ""}))
                 absent = require(update(source, start, identity))
-                self.assertEqual(empty.goal, "")
-                self.assertEqual(empty.packet()["goal"], "")
-                self.assertIsNone(absent.goal)
-                self.assertNotIn("goal", absent.packet())
-                self.assertIsNone(empty.progress)
-                self.assertNotIn("progress", empty.packet())
+                self.assertEqual(empty["goal"], "")
+                self.assertEqual(require(normalize_hook(empty)).goal, "")
+                self.assertNotIn("goal", absent)
+                self.assertIsNone(require(normalize_hook(absent)).goal)
+                self.assertNotIn("progress", empty)
 
     def test_packets_round_trip_typed_kinds_and_explicit_empty_fields(self) -> None:
         for event in HookEventKind:

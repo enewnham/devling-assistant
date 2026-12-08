@@ -8,7 +8,15 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from ..domain import Activity, ExecutionOutcome, PetState, ProcessStatus, SessionSource
+from ..domain import (
+    Activity,
+    ExecutionOutcome,
+    HookEventKind,
+    PetState,
+    ProcessStatus,
+    SessionSource,
+    WaitingKind,
+)
 from ..harness_text import clean_text
 from ..identity import SessionIdentity
 from ..logging import get_logger
@@ -20,11 +28,9 @@ from ..runtime import (
     AgentSessionStatus,
     ConvergenceItem,
     FailureSnapshot,
-    HookEventKind,
     ProcessIdentity,
     SessionActivity,
     UserSentiment,
-    WaitingKind,
 )
 from ..work.models import ExecutionEvidence, IntentEvidence, ProgressEvidence
 from ..work.observations import SessionObservation

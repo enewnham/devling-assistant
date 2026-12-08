@@ -395,7 +395,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
                 },
             )
         )
-        encoded = require(encode(packet.packet()))
+        encoded = require(encode(packet))
         self.daemon.receive(encoded)
         reaction = await self.packet(
             lambda item: item.get("animation", {}).get("id") == "failed"
@@ -421,8 +421,8 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
 
         self.daemon.receive(encoded)
         self.daemon.application.agent_activity.rng = random.Random(1)
-        packet = packet.model_copy(update={"session": "another"})
-        self.daemon.receive(require(encode(packet.packet())))
+        packet = {**packet, "session": "another"}
+        self.daemon.receive(require(encode(packet)))
         self.assertFalse(
             any(
                 item.get("animation", {}).get("id") == "failed"
@@ -1585,8 +1585,8 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
             ("PermissionRequest", {}),
         ):
             packet = require(update("claude", name, {**base, **fields}))
-            self.daemon.receive(require(encode(packet.packet())))
-        self.assertIsNone(packet.call)
+            self.daemon.receive(require(encode(packet)))
+        self.assertNotIn("call", packet)
         self.assertTrue(
             self.daemon.application.sessions.by_id[
                 SessionIdentity(source=SessionSource.CLAUDE, native_id="native")
@@ -1603,7 +1603,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
                 {**base, "tool_use_id": "tests", "tool_response": {"exit_code": 0}},
             )
         )
-        self.daemon.receive(require(encode(packet.packet())))
+        self.daemon.receive(require(encode(packet)))
         snapshot = self.daemon.application.sessions.activity().sessions[0]
         self.assertFalse(snapshot.waiting_for_input)
         self.assertIsNone(snapshot.waiting_seconds)

@@ -40,6 +40,7 @@ from pet_daemon.domain import (
     DeliveryStatus,
     EvidenceSource,
     ExecutionOutcome,
+    HookEventKind,
     LinkRelationship,
     ModelPurpose,
     ProcessStatus,
@@ -54,7 +55,6 @@ from pet_daemon.repository_identity import RemoteRepository
 from pet_daemon.runtime import (
     CareTrigger,
     HookEvent,
-    HookEventKind,
     OverlayPacket,
     ProcessIdentity,
     SessionTrigger,
@@ -77,7 +77,7 @@ from pet_daemon.work.observations import (
     RepositoryObservation,
 )
 from pet_daemon.workstream_marks import Actor, Handoff, MarkPatch, PresenceStatus
-from Tests.fixtures import require, story_response
+from Tests.fixtures import hook_event, require, story_response
 from Tests.prompt_fixtures import RecordingPromptBuilder
 
 
@@ -454,15 +454,15 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
     def native_hook(
         self, event: str, *, source: str = "codex", **fields: object
     ) -> HookEvent:
-        hook = require(
+        packet = require(
             update(
                 source,
                 event,
                 {"session_id": "parser", "cwd": "/fixture/parser", **fields},
             )
         )
-        hook.capture_at = self.now
-        return require(normalize_hook(hook.packet()))
+        packet["capture_at"] = self.now
+        return require(normalize_hook(packet))
 
     async def recall_work(self) -> None:
         snapshot = self.app.context()
@@ -485,15 +485,13 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
             (200, request),
             (300, notification),
         ):
-            hook = require(
-                update(
-                    "claude",
-                    "UserPromptSubmit",
-                    {
-                        "session_id": "notifications",
-                        "prompt": text,
-                    },
-                )
+            hook = hook_event(
+                "claude",
+                "UserPromptSubmit",
+                {
+                    "session_id": "notifications",
+                    "prompt": text,
+                },
             )
             hook.capture_at = timestamp
             self.app.ingest(hook)
@@ -518,15 +516,13 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
         text = (
             Path(__file__).parent / "fixtures/harness_text/claude-handback.txt"
         ).read_text()
-        hook = require(
-            update(
-                "claude",
-                "UserPromptSubmit",
-                {
-                    "session_id": "capture",
-                    "prompt": text,
-                },
-            )
+        hook = hook_event(
+            "claude",
+            "UserPromptSubmit",
+            {
+                "session_id": "capture",
+                "prompt": text,
+            },
         )
         hook.capture_at = 100.0
         self.app.ingest(hook)

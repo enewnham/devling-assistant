@@ -6,13 +6,12 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
-from ..domain import Activity, ArtifactKind, ExecutionOutcome
+from ..domain import Activity, ArtifactKind, ExecutionOutcome, WaitingKind
 from ..harness_text import clean_text
 from ..identity import SessionIdentity
 from ..prompts import bounded
 from ..prose import prose_text, work_prose
 from ..repository_identity import RepositoryIdentity, parse_remote_repository
-from ..runtime import WaitingKind
 from ..sessions.activity import activity
 from .association import references
 from .models import ExecutionEvidence, IntentEvidence, ProgressEvidence, SessionReport

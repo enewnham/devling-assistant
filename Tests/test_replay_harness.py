@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 import pytest
 
-from pet_daemon.cli.hook import update as hook_update
 from pet_daemon.commentary.context import CommentaryContext, CurrentObservation
 from pet_daemon.commentary.observations import event_text
 from pet_daemon.domain import (
@@ -16,13 +15,15 @@ from pet_daemon.domain import (
     ProcessStatus,
     SessionSource,
     SpeechReason,
+    WaitingKind,
 )
 from pet_daemon.identity import SessionIdentity
 from pet_daemon.replay import FixtureModel, ReplayClock
 from pet_daemon.replay import ReplayHarness as ApplicationReplayHarness
-from pet_daemon.runtime import HookEvent, ProcessIdentity, WaitingKind
+from pet_daemon.runtime import HookEvent, ProcessIdentity
 from pet_daemon.work.evidence import ExecutionStatus
 from pet_daemon.work.models import ExecutionEvidence, ProgressEvidence
+from Tests.fixtures import hook_event
 from Tests.prompt_fixtures import RecordingPromptBuilder
 
 
@@ -258,9 +259,7 @@ def test_invalid_clock_steps_fail_before_mutating_time() -> None:
 @pytest.fixture
 def claude_hook() -> Callable[[str, Mapping[str, object]], HookEvent]:
     def update(event: str, payload: Mapping[str, object]) -> HookEvent:
-        hook = hook_update("claude", event, payload)
-        assert isinstance(hook, HookEvent)
-        return hook
+        return hook_event("claude", event, payload)
 
     return update
 

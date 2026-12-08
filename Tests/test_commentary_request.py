@@ -39,12 +39,14 @@ from pet_daemon.domain import (
     EvidenceKind,
     EvidenceSource,
     ExecutionOutcome,
+    HookEventKind,
     ModelPurpose,
     ProcessStatus,
     PullRequestState,
     SessionSource,
     SpeechReason,
     SpeechSituation,
+    WaitingKind,
 )
 from pet_daemon.identity import SessionIdentity, session_data
 from pet_daemon.repository_identity import RemoteRepository
@@ -53,9 +55,7 @@ from pet_daemon.runtime import (
     CareTrigger,
     FailureSnapshot,
     HookEvent,
-    HookEventKind,
     PetContext,
-    WaitingKind,
 )
 from pet_daemon.sessions.tracking import Sessions
 from pet_daemon.storage import Memory

@@ -1,15 +1,9 @@
 from dataclasses import dataclass, field
 from typing import assert_never
 
-from ..domain import Activity, ExecutionOutcome
+from ..domain import Activity, ExecutionOutcome, HookEventKind, WaitingKind
 from ..identity import SessionIdentity
-from ..runtime import (
-    HookEvent,
-    HookEventKind,
-    ReactionKind,
-    SessionReaction,
-    WaitingKind,
-)
+from ..runtime import HookEvent, ReactionKind, SessionReaction
 from .tracking import AgentSession, Sessions, SessionUpdate
 
 

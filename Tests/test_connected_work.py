@@ -4,19 +4,19 @@ import unittest
 from pathlib import Path
 
 from pet_daemon.attention import Attention
-from pet_daemon.cli.hook import update
 from pet_daemon.config import Config
 from pet_daemon.domain import (
     ArtifactKind,
     EvidenceSource,
     ExecutionOutcome,
+    HookEventKind,
     LinkRelationship,
     PullRequestState,
     SessionSource,
 )
 from pet_daemon.identity import SessionIdentity
 from pet_daemon.repository_identity import LocalRepository, RemoteRepository
-from pet_daemon.runtime import HookEvent, HookEventKind
+from pet_daemon.runtime import HookEvent
 from pet_daemon.sessions.tracking import Sessions
 from pet_daemon.storage import Memory
 from pet_daemon.work import WorkSubject
@@ -33,7 +33,7 @@ from pet_daemon.work.observations import (
     PullRequest,
     PullRequestObservation,
 )
-from Tests.fixtures import capture_snapshot, require, sessions_snapshot
+from Tests.fixtures import capture_snapshot, hook_event, require, sessions_snapshot
 
 REPOSITORY = RemoteRepository(value="github.com/team/project")
 
@@ -67,16 +67,14 @@ class ConnectedWorkTests(unittest.TestCase):
         )
         for name, prompt in (("older", task), ("plain", task), ("wrapped", wrapped)):
             self.event(
-                require(
-                    update(
-                        "claude",
-                        "UserPromptSubmit",
-                        {
-                            "session_id": name,
-                            "prompt": prompt,
-                            "repository": "https://github.com/team/project",
-                        },
-                    )
+                hook_event(
+                    "claude",
+                    "UserPromptSubmit",
+                    {
+                        "session_id": name,
+                        "prompt": prompt,
+                        "repository": "https://github.com/team/project",
+                    },
                 )
             )
             self.now += 1

@@ -4,10 +4,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pet_daemon.domain import ProcessStatus, SessionSource
+from pet_daemon.domain import ProcessStatus, SessionSource, WaitingKind
 from pet_daemon.identity import SessionIdentity
 from pet_daemon.mcp_sessions import SessionPublisher, read_snapshot, snapshot_path
-from pet_daemon.runtime import WaitingKind
 from Tests.fixtures import session_snapshot
 
 
