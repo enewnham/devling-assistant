@@ -5,7 +5,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Protocol
 
-from ..domain import ArtifactKind
+from ..domain import ArtifactKind, LinkRelationship
 from ..identity import SessionIdentity
 from ..repository_identity import RepositoryIdentity
 from .association import TERMINAL_EVENTS, reconcile_observation, report_context
@@ -22,7 +22,7 @@ from .validation import normalize_reference
 
 class WorkRepository(Protocol):
     def transaction(self) -> AbstractContextManager[None]: ...
-    def save_session(self, observation: SessionObservation, now: float) -> None: ...
+    def save_session(self, observation: SessionObservation, now: float) -> bool: ...
     def append_report(self, report: SessionReport) -> bool: ...
     def session_location(self, session: SessionIdentity) -> str: ...
     def get_checkout(
@@ -77,12 +77,12 @@ class WorkIngestion:
         )
         return context
 
-    def record_session(self, observation: SessionObservation) -> None:
+    def record_session(self, observation: SessionObservation) -> bool:
         now = self.clock()
         with self.repository.transaction():
-            self.repository.save_session(observation, now)
+            changed = self.repository.save_session(observation, now)
             if not observation.reports:
-                return
+                return changed
             location = (
                 observation.location
                 if observation.location is not None
@@ -110,14 +110,20 @@ class WorkIngestion:
                         hook_kind=observation.hook_kind,
                     )
                 )
+                if appended and (
+                    isinstance(payload, ExecutionEvidence)
+                    or not (observation.hook_kind or "").startswith("tool_")
+                ):
+                    changed = True
                 if (
                     not appended
                     and isinstance(payload, ExecutionEvidence)
                     and payload.event in TERMINAL_EVENTS - {"session_end"}
                 ):
                     break
+            return changed
 
-    def observe(self, collected: RepositoryObservation) -> None:
+    def observe(self, collected: RepositoryObservation) -> bool:
         with self.repository.transaction():
             match collected:
                 case CheckoutObservation():
@@ -130,10 +136,11 @@ class WorkIngestion:
                     record = self.repository.get_pull_request(collected.ref)
             observation = reconcile_observation(record, collected)
             if observation is None:
-                return
+                return False
+            changed = collection_links(record) != collection_links(observation)
             self.repository.put_observation(observation)
             if isinstance(collected, BranchObservation) and collected.pr:
-                self.observe(
+                changed |= self.observe(
                     PullRequestObservation(
                         ref=collected.pr.url,
                         pr=collected.pr,
@@ -142,6 +149,28 @@ class WorkIngestion:
                     )
                 )
 
+            return changed
+
     def clear(self) -> None:
         with self.repository.transaction():
             self.repository.clear()
+
+
+def collection_links(observation: RepositoryObservation | None) -> tuple[object, ...]:
+    match observation:
+        case CheckoutObservation(local=local) if local:
+            return local.repository, local.branch
+        case BranchObservation():
+            return (
+                observation.resolutions,
+                observation.pr.url if observation.pr else None,
+            )
+        case PullRequestObservation(pr=pr) if pr:
+            return tuple(
+                link.ref
+                for link in pr.related_links
+                if link.kind == ArtifactKind.PULL_REQUEST
+                and link.relationship == LinkRelationship.STACK_ENTRY
+            )
+        case _:
+            return ()

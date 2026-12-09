@@ -31,6 +31,7 @@ from .sources import RepositoryTracker
 from .sources.hooks import normalize_hook
 from .storage import Memory
 from .transport import MAX_DATAGRAM_BYTES, SOCKET_BUFFER_BYTES
+from .work.observations import RepositoryObservation
 from .workstream_marks import MarkStore, thread_id
 
 log = get_logger("pet-daemon")
@@ -154,7 +155,7 @@ class Daemon:
             else None
         )
         repositories = RepositoryTracker(
-            lambda observation: self.application.ingest(observation),
+            self.repository_observed,
             local_interval=config.repository_refresh_seconds,
             github_interval=config.github_refresh_seconds,
             checkpoints=memory.load_repositories(),
@@ -183,7 +184,7 @@ class Daemon:
         self.session_publisher = SessionPublisher(
             config.memory_file, self.pack.pet, clock, wall_clock
         )
-        self.application.reconcile_targets()
+        self.wakeup = asyncio.Event()
         self.transport: asyncio.DatagramTransport | None = None
         self.identity: tuple[int, int] | None = None
         self.sender: socket.socket | None = None
@@ -209,6 +210,8 @@ class Daemon:
         self.sender = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         self.sender.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 131072)
         self.sender.setblocking(False)
+        if self.notifications is not None:
+            self.notifications.schedule()
         self.loop_task = asyncio.create_task(self.loop())
         log.debug(
             "daemon.started",
@@ -235,6 +238,8 @@ class Daemon:
                 packet, ensure_ascii=False, allow_nan=False, separators=(",", ":")
             ).encode()
             self.sender.sendto(data, self.config.overlay_socket)
+            if "delivery_id" in packet:
+                self.wakeup.set()
             log.debug("renderer.command", detail="payload", packet=packet)
             return True
         except (OSError, ValueError) as error:
@@ -262,16 +267,33 @@ class Daemon:
                     self.naming.ingest(hook)
                 if self.notifications is not None:
                     self.notifications.ingest(hook)
+                    self.notifications.schedule()
         else:
             self.application.receive(packet)
+        self.wakeup.set()
 
     async def loop(self) -> None:
+        commentary: asyncio.Task[None] | None = None
         while True:
+            self.wakeup.clear()
             self.application.tick()
             self.publish_sessions()
-            if self.notifications is not None:
-                self.notifications.tick()
-            await asyncio.sleep(0.05)
+            if self.application.task is not commentary:
+                commentary = self.application.task
+                if commentary is not None:
+                    commentary.add_done_callback(lambda _: self.wakeup.set())
+            deadline = min(
+                self.session_publisher.next_publish_at, self.application.next_deadline()
+            )
+            try:
+                async with asyncio.timeout(max(0, deadline - self.clock())):
+                    await self.wakeup.wait()
+            except TimeoutError:
+                pass
+
+    def repository_observed(self, observation: RepositoryObservation) -> None:
+        self.application.ingest(observation)
+        self.wakeup.set()
 
     def notification_marks(self, hook: HookEvent) -> dict[str, object]:
         checkout = (

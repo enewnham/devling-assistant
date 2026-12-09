@@ -77,7 +77,7 @@
   "process_probe_seconds": 10,
   "activity_fresh_seconds": 300,
   "repository_refresh_seconds": 30,
-  "github_refresh_seconds": 180,
+  "github_refresh_seconds": 1800,
   "navigation": {
     "handlers": {
       "worktree": {

@@ -25,11 +25,25 @@ NOTE_REACTION_SECONDS = 300
 class SessionNotes:
     def __init__(self, path: Path, pet: str, clock: Callable[[], float]) -> None:
         self.store = MarkStore(path, pet, clock)
+        self.file_version: tuple[int, int] | None = None
         self.presence: Presence | None = None
         self.last_note_id: int | None = None
         self.notes: dict[str, dict[str, tuple[float, tuple[WorkstreamNote, ...]]]] = {}
 
     def refresh(self) -> None:
+        try:
+            stat = self.store.path.stat()
+        except FileNotFoundError:
+            version = None
+        else:
+            version = stat.st_ino, stat.st_mtime_ns
+        if version == self.file_version:
+            return
+        if self.file_version and (
+            version is None or version[0] != self.file_version[0]
+        ):
+            self.last_note_id = None
+            self.notes.clear()
         presence = self.store.latest_presence()
         self.presence = (
             Presence.model_validate(presence["values"]) if presence else None
@@ -49,6 +63,7 @@ class SessionNotes:
             if len(self.notes) > SESSION_NOTE_LIMIT:
                 self.notes.pop(next(iter(self.notes)))
             self.last_note_id = cast(int, event["id"])
+        self.file_version = version
 
     def human_prompt(self, session: SessionIdentity, turn: str | None) -> bool:
         presence = self.presence

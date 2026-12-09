@@ -63,7 +63,7 @@ class SQLiteWorkRepository:
         ).fetchone()
         return row["location"] if row else ""
 
-    def save_session(self, observation: SessionObservation, now: float) -> None:
+    def save_session(self, observation: SessionObservation, now: float) -> bool:
         identity = observation.session
         identities = (identity, *observation.aliases)
         placeholders, values = session_parameters(identities)
@@ -75,7 +75,9 @@ class SQLiteWorkRepository:
         location_at = next(
             (row["location_at"] for row in records if row["location"]), 0
         )
+        changed = len(records) != 1
         if observation.location is not None and observation.location != location:
+            changed = True
             location, location_at = observation.location, now
         parent = observation.parent or next(
             (
@@ -112,7 +114,8 @@ class SQLiteWorkRepository:
                 "DELETE FROM work_sessions WHERE pet=? AND source=? AND session=?",
                 (self.pet, *session_values(alias)),
             )
-            self.bind_alias(alias, identity)
+            changed |= self.bind_alias(alias, identity)
+        return changed
 
     def append_report(self, report: SessionReport) -> bool:
         session = report.payload.session
@@ -168,11 +171,12 @@ class SQLiteWorkRepository:
             )
         return True
 
-    def bind_alias(self, alias: SessionIdentity, session: SessionIdentity) -> None:
-        self.db.execute(
-            "INSERT INTO work_aliases VALUES (?,?,?,?,?) ON CONFLICT(pet,alias_source,alias_session) DO UPDATE SET source=excluded.source,session=excluded.session",
+    def bind_alias(self, alias: SessionIdentity, session: SessionIdentity) -> bool:
+        cursor = self.db.execute(
+            "INSERT INTO work_aliases VALUES (?,?,?,?,?) ON CONFLICT(pet,alias_source,alias_session) DO UPDATE SET source=excluded.source,session=excluded.session WHERE source != excluded.source OR session != excluded.session",
             (self.pet, *session_values(alias), *session_values(session)),
         )
+        return cursor.rowcount > 0
 
     def get_checkout(
         self, path: str, *, enclosing: bool = False

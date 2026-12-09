@@ -318,6 +318,43 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
             self.app.tick()
             connected_work.assert_called()
 
+    async def test_idle_observation_waits_for_new_evidence_after_exhaustion(
+        self,
+    ) -> None:
+        await self.restart_without_sessions()
+        self.now += 3600
+        self.attention.next_observation = self.now
+        with patch.object(
+            self.memory, "connected_work", wraps=self.memory.connected_work
+        ) as load:
+            self.app.tick()
+            load.assert_called_once()
+            self.attention.next_observation = self.now
+            self.app.tick()
+            load.assert_called_once()
+
+    def test_tool_activity_and_timestamp_refresh_skip_target_reconciliation(
+        self,
+    ) -> None:
+        with patch.object(self.app, "reconcile_targets") as reconcile:
+            self.provider.publish(
+                self.checkout.model_copy(update={"checked_at": self.now + 1})
+            )
+            for event in (HookEventKind.TOOL_START, HookEventKind.TOOL_DONE):
+                self.app.ingest(
+                    HookEvent(
+                        source=SessionSource.CODEX,
+                        session="parser",
+                        event=event,
+                        call="edit",
+                        tool="edit",
+                        repo="/fixture/parser",
+                    )
+                )
+            reconcile.assert_not_called()
+            self.report("Added parser tests.")
+            reconcile.assert_called_once()
+
     async def restart_without_sessions(self) -> None:
         behavior = self.app.behavior
         await self.app.close()

@@ -423,8 +423,9 @@ class Application:
             self._ingest_hook(observation)
             return
         try:
-            self.memory.work.observe(observation)
-            self.reconcile_targets()
+            if self.memory.work.observe(observation):
+                self.attention.exhausted_sessions = None
+                self.reconcile_targets()
         except (sqlite3.Error, ValueError) as error:
             log.exception("work.ingest_failed", error=str(error))
 
@@ -444,7 +445,7 @@ class Application:
             return
         try:
             with self.memory.transaction():
-                self.memory.work.record_session(result.observation)
+                work_changed = self.memory.work.record_session(result.observation)
                 self.memory.observe_session_context(result.observation)
                 session = self.sessions.by_id[result.session]
                 self.memory.record_event(
@@ -479,7 +480,9 @@ class Application:
                     hook.repo,
                     hook.event in ("intent", "subagent_start"),
                 )
-            self.reconcile_targets()
+            if work_changed:
+                self.attention.exhausted_sessions = None
+                self.reconcile_targets()
         except (sqlite3.Error, ValueError) as error:
             log.exception("work.evidence_failed", error=str(error))
 
@@ -959,9 +962,6 @@ class Application:
             sessions.apply_process_status(result)
 
     def refresh_notes(self) -> None:
-        if self.clock() < self.next_notes:
-            return
-        self.next_notes = self.clock() + 1
         try:
             self.session_notes.refresh()
         except sqlite3.Error as error:
@@ -1000,21 +1000,49 @@ class Application:
             *self.session_notes.occasions(workstreams, now),
         )
 
+    def next_deadline(self) -> float:
+        if self.suspended:
+            return math.inf
+        now = self.clock()
+        execution = self.behavior.execution
+        deadlines = [
+            self.next_notes,
+            self.attention.next_observation,
+            execution.settle_until,
+        ]
+        if execution.action:
+            deadlines.append(execution.action.until)
+        if self.attention.pending:
+            deadlines.append(self.attention.pending[1])
+        for delivery in (self.delivery, self.interactions.delivery):
+            deadlines.extend(
+                attempt.due
+                for attempt in delivery.deliveries.values()
+                if attempt.status == DeliveryStatus.PENDING
+            )
+        return min(
+            (deadline for deadline in deadlines if deadline > now), default=math.inf
+        )
+
     def tick(self) -> None:
         now = self.clock()
         if not self.suspended:
-            self.refresh_notes()
+            if now >= self.next_notes:
+                self.refresh_notes()
+                self.next_notes = now + 5
             for provider in self.providers:
                 provider.tick()
             if self.process_task is None or self.process_task.done():
                 if self.process_task is not None and not self.process_task.cancelled():
                     self.process_task.result()
-                self.process_task = asyncio.create_task(self.probe_processes())
+                owners = self.sessions.process_owners()
+                if self.processes.has_due(owners):
+                    self.process_task = asyncio.create_task(self.probe_processes())
             self.delivery.tick()
             self.interactions.delivery.tick()
         if now >= self.next_prune:
             self.sessions.prune()
-            self.next_prune = now + 1
+            self.next_prune = now + 5
         if not self.suspended:
             self.mood.observe_work(self.sessions.is_engaged)
             self.behavior.tick(self.agent_activity.activity(), self.sessions)

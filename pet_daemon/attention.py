@@ -226,6 +226,9 @@ class Attention:
         self.clock = clock
         self.rng = rng
         self.pending: tuple[SpeechReason, float, Trigger | None] | None = None
+        self.exhausted_sessions: (
+            tuple[tuple[SessionIdentity, bool, bool], ...] | None
+        ) = None
         self.last_unsolicited_display = float("-inf")
         self.next_observation = clock() + rng.uniform(*config.observation_seconds)
         self.histories: dict[SessionIdentity, AttentionHistory] = {}
@@ -237,6 +240,7 @@ class Attention:
 
     def reset(self) -> None:
         self.pending = None
+        self.exhausted_sessions = None
         self.last_unsolicited_display = float("-inf")
         self.next_observation = self.clock() + self.rng.uniform(
             *self.config.observation_seconds
@@ -764,12 +768,23 @@ class Attention:
             self.next_observation = now + self.rng.uniform(
                 *self.config.observation_seconds
             )
-            if observation_context is not None:
+            sessions = tuple(
+                (
+                    session.id,
+                    self.is_working(session),
+                    session.retired
+                    or session.presence
+                    in (ProcessStatus.EXITED, ProcessStatus.REPLACED),
+                )
+                for session in snapshot.sessions
+            )
+            if observation_context is not None and self.exhausted_sessions != sessions:
                 snapshot = observation_context()
             if any(
                 self.is_routine_eligible(subject, snapshot) for subject in snapshot.work
             ):
                 return AttentionRequest(reason=SpeechReason.ROUTINE)
+            self.exhausted_sessions = sessions if observation_context else None
         if care is not None and not any(
             self.is_working(session) for session in snapshot.sessions
         ):

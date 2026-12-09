@@ -43,7 +43,7 @@ class RepositoryTests(unittest.IsolatedAsyncioTestCase):
         (self.path / "tracked").write_text("first\n")
         self.git("add", ".")
         self.git("commit", "-m", "Initial")
-        self.now = 1000
+        self.now = 1000.0
         self.pr: GitHubPullRequest = {
             "number": 1,
             "url": "https://example.test/team/repo/pull/1",
@@ -65,7 +65,7 @@ class RepositoryTests(unittest.IsolatedAsyncioTestCase):
         self.github_unavailable = False
         self.emitted = []
         self.tracker = RepositoryTracker(
-            self.emitted.append, lambda: self.now, run=self.command
+            self.emitted.append, lambda: self.now, github_interval=180, run=self.command
         )
 
     def git(self, *args: str) -> str:
@@ -167,6 +167,7 @@ class RepositoryTests(unittest.IsolatedAsyncioTestCase):
         self.now += 150
         await self.refresh()
         self.assertEqual(self.branch().checked_at, self.now)
+        self.assertEqual(self.checkout().checked_at, 1030)
 
     async def test_multiple_checkouts_share_one_branch_lookup(self) -> None:
         linked = self.path.parent / "linked"
@@ -200,6 +201,7 @@ class RepositoryTests(unittest.IsolatedAsyncioTestCase):
         await self.refresh()
         self.git("switch", "-c", "another")
         self.now += 30
+        self.tracker.track_checkout(self.path)
         await self.refresh()
         await self.refresh()
         self.assertEqual(
@@ -294,6 +296,7 @@ class RepositoryTests(unittest.IsolatedAsyncioTestCase):
         await self.refresh()
         shutil.rmtree(self.path)
         self.pr["state"] = "MERGED"
+        self.tracker.track_checkout(self.path)
         self.now += 180
         await self.refresh()
         self.assertFalse(self.checkout().available)
@@ -318,6 +321,7 @@ class RepositoryTests(unittest.IsolatedAsyncioTestCase):
         moved = self.path.parent / "moved"
         self.path.rename(moved)
         self.now += 30
+        self.tracker.track_checkout(self.path)
         await self.refresh()
         self.assertFalse(self.checkout().available)
         moved.rename(self.path)
@@ -337,6 +341,7 @@ class RepositoryTests(unittest.IsolatedAsyncioTestCase):
         nested.rmdir()
         (self.path / "tracked").write_text("changed\n")
         self.now += 30
+        self.tracker.track_checkout(self.path)
         await self.refresh()
         self.assertEqual(self.checkout().worktree, str(self.path))
         local = self.checkout().local
@@ -424,7 +429,9 @@ class RepositoryTests(unittest.IsolatedAsyncioTestCase):
             checkpoints=checkpoint,
             targets=(target,),
         )
+        await self.refresh()
         self.assertEqual(self.tracker.snapshot(), checkpoint)
+        self.now += self.tracker.github_interval
         self.pr["state"] = "MERGED"
         await self.refresh()
         exact = next(
@@ -536,6 +543,7 @@ class RepositoryTests(unittest.IsolatedAsyncioTestCase):
 
         self.tracker.run = unavailable
         self.now += 30
+        self.tracker.track_checkout(self.path)
         await self.refresh()
         self.assertIsNotNone(original.local)
         self.assertIsNone(self.checkout().local)
@@ -543,6 +551,7 @@ class RepositoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(str(self.path), self.tracker.paths)
         self.tracker.run = self.command
         self.now += 30
+        self.tracker.track_checkout(self.path)
         await self.refresh()
         self.assertEqual(self.checkout().local, original.local)
         self.assertIsNone(self.checkout().error)

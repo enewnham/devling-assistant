@@ -47,6 +47,15 @@ class ProcessTracker:
         self.checked: dict[ProcessIdentity, float] = {}
         self.probe_process = probe_process
 
+    def has_due(self, identities: set[ProcessIdentity]) -> bool:
+        now = self.clock()
+        for retired in self.checked.keys() - identities:
+            del self.checked[retired]
+        return any(
+            now - self.checked.get(owner, float("-inf")) >= self.interval
+            for owner in identities
+        )
+
     async def refresh(
         self, identities: Iterable[ProcessIdentity]
     ) -> dict[ProcessIdentity, ProcessStatus]:

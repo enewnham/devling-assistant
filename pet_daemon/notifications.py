@@ -258,6 +258,7 @@ class Notifications:
             CREATE TABLE IF NOT EXISTS debounce (session TEXT PRIMARY KEY, accepted REAL);
         """)
         self.task: asyncio.Task[None] | None = None
+        self.timer: asyncio.TimerHandle | None = None
 
     def ingest(self, hook: HookEvent) -> None:
         session = hashlib.sha256(
@@ -432,9 +433,24 @@ class Notifications:
             )
         return hook.model_copy(update={**values, "progress": values.get("progress")})
 
-    def tick(self) -> None:
-        if self.task is None or self.task.done():
-            self.task = asyncio.create_task(self.deliver())
+    def schedule(self) -> None:
+        if self.task is not None and not self.task.done():
+            return
+        if self.timer is not None:
+            self.timer.cancel()
+        due = self.db.execute("SELECT MIN(due) FROM outbox").fetchone()[0]
+        if due is not None:
+            self.timer = asyncio.get_running_loop().call_later(
+                max(0, due - self.clock()), self.dispatch
+            )
+
+    def dispatch(self) -> None:
+        self.task = asyncio.create_task(self.deliver())
+        self.task.add_done_callback(self.delivered)
+
+    def delivered(self, task: asyncio.Task[None]) -> None:
+        task.result()
+        self.schedule()
 
     async def deliver(self) -> None:
         row = self.db.execute(
@@ -486,7 +502,10 @@ class Notifications:
         )
 
     async def close(self) -> None:
+        if self.timer is not None:
+            self.timer.cancel()
         if self.task is not None:
+            self.task.remove_done_callback(self.delivered)
             self.task.cancel()
             await asyncio.gather(self.task, return_exceptions=True)
         self.db.close()

@@ -247,7 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "system_sleeping": systemSleeping
         ]
         let encoded = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
-        if now - lastStatusTime >= 0.1 && (force || encoded != lastStatus || now - lastStatusTime >= 1) {
+        if now - lastStatusTime >= 0.1 && (force || encoded != lastStatus) {
             sender?.send(payload)
             lastStatus = encoded
             lastStatusTime = now

@@ -319,6 +319,18 @@ def context_artifacts(
     return artifacts.contexts()
 
 
+def has_current_checkout(agent: SessionRecord) -> bool:
+    ended = (
+        agent.execution
+        and isinstance(agent.execution.payload, ExecutionEvidence)
+        and agent.execution.payload.event in TERMINAL_EVENTS
+    )
+    closed = agent.closure and (
+        not agent.execution or agent.closure.observed_at >= agent.execution.observed_at
+    )
+    return not (ended or closed)
+
+
 def session_work(state: WorkFacts, agent: SessionRecord) -> WorkStory:
     request_reports = tuple(
         report for report in agent.reports if isinstance(report.payload, IntentEvidence)
@@ -341,15 +353,7 @@ def session_work(state: WorkFacts, agent: SessionRecord) -> WorkStory:
     if agent.execution:
         activity.append(report_record(state, agent.execution))
         activity_reports.append(agent.execution)
-    ended = (
-        agent.execution
-        and isinstance(agent.execution.payload, ExecutionEvidence)
-        and agent.execution.payload.event in TERMINAL_EVENTS
-    )
-    closed = agent.closure and (
-        not agent.execution or agent.closure.observed_at >= agent.execution.observed_at
-    )
-    if not ended and not closed:
+    if has_current_checkout(agent):
         contexts.append((current_context(state, agent), True))
     contexts.extend(
         (report_record(state, report).context or report.context, False)
@@ -397,12 +401,15 @@ def collection_targets(state: WorkFacts) -> tuple[RepositoryTarget, ...]:
         for agent in state.sessions.values()
         if agent.location
     }
+    pulls: set[str] = set()
     for agent in state.sessions.values():
         reports = (
             (*agent.reports, agent.execution) if agent.execution else agent.reports
         )
-        for report in reports:
-            context = resolve_report_pull_request(state, report.context)
+        contexts = [
+            resolve_report_pull_request(state, report.context) for report in reports
+        ]
+        for context in contexts:
             if context.repository and context.branch and not context.pull_request:
                 targets["branch", context.branch, context.repository] = (
                     RepositoryTarget(
@@ -411,16 +418,34 @@ def collection_targets(state: WorkFacts) -> tuple[RepositoryTarget, ...]:
                         repository=context.repository,
                     )
                 )
-    for agent in state.sessions.values():
-        for artifact in session_work(state, agent).artifacts:
-            if artifact.kind == ArtifactKind.PULL_REQUEST:
-                targets[artifact.kind, artifact.ref, artifact.repository] = (
-                    RepositoryTarget(
-                        kind=CollectionKind.PULL_REQUEST,
-                        ref=artifact.ref,
-                        repository=artifact.repository,
-                    )
-                )
+        if has_current_checkout(agent):
+            contexts.append(current_context(state, agent))
+        for context in contexts:
+            if context.pull_request:
+                pulls.add(context.pull_request)
+            pulls.update(
+                ref.ref
+                for ref in context.references
+                if ref.kind == ArtifactKind.PULL_REQUEST
+            )
+    for ref in tuple(pulls):
+        observed = state.pull_requests.get(ref)
+        if observed and observed.pr:
+            pulls.update(
+                link.ref
+                for link in observed.pr.related_links
+                if link.kind == ArtifactKind.PULL_REQUEST
+                and link.relationship == LinkRelationship.STACK_ENTRY
+            )
+    for ref in pulls:
+        artifact = normalize_reference(
+            ArtifactReference(kind=ArtifactKind.PULL_REQUEST, ref=ref)
+        )
+        targets[artifact.kind, artifact.ref, artifact.repository] = RepositoryTarget(
+            kind=CollectionKind.PULL_REQUEST,
+            ref=artifact.ref,
+            repository=artifact.repository,
+        )
     return tuple(
         targets[key]
         for key in sorted(

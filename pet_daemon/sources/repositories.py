@@ -45,7 +45,7 @@ class RepositoryTracker:
         emit: Callable[[RepositoryObservation], None],
         clock: Callable[[], float] = time.time,
         local_interval: float = 30,
-        github_interval: float = 180,
+        github_interval: float = 1800,
         run: RunCommand = git.command,
         concurrency: int = 2,
         *,
@@ -64,6 +64,7 @@ class RepositoryTracker:
             if isinstance(item, CheckoutObservation) and item.local is not None
         }
         self.paths: dict[str, float] = {}
+        self.dirty: set[str] = set()
         self.tasks: dict[CollectionKey, asyncio.Task[None]] = {}
         self.limit = asyncio.Semaphore(concurrency)
         self.closed = False
@@ -94,6 +95,11 @@ class RepositoryTracker:
         self.subscriptions: dict[CollectionKey, RepositoryTarget] = {}
         self.attempted: dict[CollectionKey, float] = {}
         self.reconcile_targets(targets)
+        self.attempted.update(
+            (key, item.checked_at)
+            for key, item in self.observations.items()
+            if key in self.subscriptions
+        )
 
     def track_checkout(self, path: str | Path, *, refresh: bool = False) -> None:
         if not path:
@@ -102,6 +108,7 @@ class RepositoryTracker:
         root = self.roots.get(supplied, supplied)
         self.missing.discard(root)
         self.missing.discard(supplied)
+        self.dirty.add(root)
         if refresh or root not in self.paths:
             self.paths[root] = 0
             self._invalidate((CollectionKind.CHECKOUT, root))
@@ -133,6 +140,7 @@ class RepositoryTracker:
                     desired[(CollectionKind.PULL_REQUEST, target.ref)] = target
         for path in self.paths.keys() - paths:
             self._invalidate((CollectionKind.CHECKOUT, path))
+        self.dirty.intersection_update(paths)
         self.paths = {path: self.paths.get(path, 0) for path in paths}
         self.targets = desired
         self._sync_subscriptions()
@@ -218,10 +226,13 @@ class RepositoryTracker:
         for path, checked in list(self.paths.items()):
             key = CollectionKind.CHECKOUT, path
             if key not in self.tasks and (
-                not checked or now - checked >= self.local_interval
+                not checked
+                or path in self.dirty
+                and now - checked >= self.local_interval
             ):
                 if self._retire_missing(path):
                     continue
+                self.dirty.discard(path)
                 self.paths[path] = now
                 self.sequence += 1
                 self._launch(
@@ -370,6 +381,7 @@ class RepositoryTracker:
         self.observations.clear()
         self.locals.clear()
         self.paths.clear()
+        self.dirty.clear()
         self.applied.clear()
         self.roots.clear()
         self.missing.clear()

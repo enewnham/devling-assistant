@@ -1660,6 +1660,8 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_hooks_persist_without_requesting_commentary(self) -> None:
+        self.daemon.application.attention.last_unsolicited_display = self.daemon.clock()
+        self.config.behavior.automatic_speech_cooldown_seconds = 90
         self.event("intent", goal="Repair the parser", cwd="/repo/parser")
         await self.wait_for(
             lambda: bool(self.daemon.application.cognition.memory.recent_events())

@@ -161,7 +161,7 @@ class Config(BaseModel):
     process_probe_seconds: Positive = 10
     activity_fresh_seconds: Positive = 300
     repository_refresh_seconds: Positive = 30
-    github_refresh_seconds: Positive = 180
+    github_refresh_seconds: Positive = 1800
     stale_seconds: Positive = 3600
     completed_retention_seconds: Positive = 7200
     max_tokens: PositiveInt = 512
