@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import uvicorn
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
+from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
 
@@ -17,6 +18,8 @@ if TYPE_CHECKING:
 
 DEFAULT_TOKEN_FILE = Path(__file__).resolve().parents[1] / "state/pet-mcp.token"
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+LOOPBACK_HOST_HEADERS = ("127.0.0.1:*", "localhost:*", "[::1]:*")
+LOOPBACK_ORIGINS = ("http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*")
 
 
 def create_token_file(path: Path) -> None:
@@ -93,12 +96,21 @@ class SharedToken:
         return None
 
 
+def transport_security(allowed_hosts: tuple[str, ...]) -> TransportSecuritySettings:
+    """Accept loopback Host headers plus each exact Host a local proxy forwards."""
+    return TransportSecuritySettings(
+        allowed_hosts=[*LOOPBACK_HOST_HEADERS, *allowed_hosts],
+        allowed_origins=list(LOOPBACK_ORIGINS),
+    )
+
+
 def http_application(
     context: WorkContext,
     token: str,
     host: str,
     port: int,
     write_token: str | None = None,
+    allowed_hosts: tuple[str, ...] = (),
 ) -> Starlette:
     from .mcp import create_server
 
@@ -114,7 +126,10 @@ def http_application(
         auth=auth,
     )
     return server.streamable_http_app(
-        host=host, stateless_http=True, json_response=True
+        host=host,
+        stateless_http=True,
+        json_response=True,
+        transport_security=transport_security(allowed_hosts),
     )
 
 
@@ -124,10 +139,13 @@ def run_http(
     host: str,
     port: int,
     write_token_file: Path | None = None,
+    allowed_hosts: tuple[str, ...] = (),
 ) -> None:
     token = load_token(token_file)
     write_token = load_token(write_token_file) if write_token_file is not None else None
-    application = http_application(context, token, host, port, write_token)
+    application = http_application(
+        context, token, host, port, write_token, allowed_hosts
+    )
     uvicorn.run(
         application,
         host=host,

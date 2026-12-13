@@ -1,4 +1,4 @@
-.PHONY: setup build importer run demo install-agent uninstall-agent restart-agent status-agent install-mcp-agent uninstall-mcp-agent restart-mcp-agent status-mcp-agent install-tunnel-agent uninstall-tunnel-agent restart-tunnel-agent status-tunnel-agent test test-python test-swift check lint lint-python lint-swift complexity complexity-python complexity-swift format assets clean
+.PHONY: setup build importer run demo install-agent uninstall-agent restart-agent status-agent install-mcp-agent uninstall-mcp-agent restart-mcp-agent status-mcp-agent test test-python test-swift check lint lint-python lint-swift complexity complexity-python complexity-swift format assets clean
 
 SWIFT_FLAGS ?= --disable-sandbox
 PYTHON_TEST_WORKERS ?= 4
@@ -52,18 +52,6 @@ restart-mcp-agent:
 
 status-mcp-agent:
 	.venv/bin/python -m scripts.pet-mcp-agent status
-
-install-tunnel-agent: setup
-	.venv/bin/python -m scripts.pet-tunnel-agent install $(ARGS)
-
-uninstall-tunnel-agent:
-	.venv/bin/python -m scripts.pet-tunnel-agent uninstall
-
-restart-tunnel-agent:
-	.venv/bin/python -m scripts.pet-tunnel-agent restart
-
-status-tunnel-agent:
-	.venv/bin/python -m scripts.pet-tunnel-agent status
 
 ifneq ($(strip $(ARGS)),)
 test:

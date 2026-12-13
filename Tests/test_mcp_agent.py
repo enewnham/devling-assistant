@@ -124,6 +124,24 @@ def test_install_persists_the_selected_port(
     assert payload["ProgramArguments"][-2:] == ["--port", "8766"]
 
 
+def test_install_persists_allowed_proxy_hosts(
+    tmp_path: Path, agent: dict[str, Any]
+) -> None:
+    home = tmp_path / "home"
+    arguments = ["install", "--allowed-host", "a.example:8001"]
+    with (
+        patch.object(Path, "home", return_value=home),
+        patch("os.getuid", return_value=501),
+        patch.object(sys, "argv", ["pet-mcp-agent.py", *arguments]),
+        patch("subprocess.run") as run,
+    ):
+        run.return_value = subprocess.CompletedProcess([], 1)
+        agent["main"]()
+    plist = home / "Library/LaunchAgents/dev.devling.mcp.plist"
+    payload = plistlib.loads(plist.read_bytes())
+    assert payload["ProgramArguments"][-2:] == ["--allowed-host", "a.example:8001"]
+
+
 @pytest.mark.parametrize("port", ["0", "65536", "-1", "invalid"])
 def test_invalid_ports_are_rejected_before_changing_the_service(
     agent: dict[str, Any], port: str

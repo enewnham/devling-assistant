@@ -37,12 +37,13 @@ class McpHttpTests(unittest.IsolatedAsyncioTestCase):
         self,
         token: str,
         write_token: str | None = None,
+        allowed_hosts: tuple[str, ...] = (),
     ) -> AsyncGenerator[str]:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
             application = http_application(
-                self.context, token, "127.0.0.1", port, write_token
+                self.context, token, "127.0.0.1", port, write_token, allowed_hosts
             )
             config = uvicorn.Config(
                 application, access_log=False, log_level="warning", proxy_headers=False
@@ -276,6 +277,38 @@ class McpHttpTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(origin_response.status_code, 403)
         with self.assertRaisesRegex(ValueError, "loopback"):
             http_application(self.context, token, "0.0.0.0", 8765)
+
+    async def test_http_accepts_only_the_allowed_proxy_host(self) -> None:
+        token = load_token(self.token_file)
+        proxy = "devling.tailnet.example:8001"
+        async with (
+            self.running_server(token, allowed_hosts=(proxy,)) as url,
+            httpx.AsyncClient() as client,
+        ):
+            headers = {
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/json, text/event-stream",
+            }
+            initialize = {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {},
+                    "clientInfo": {"name": "proxy", "version": "1"},
+                },
+            }
+            for host, status in (
+                (proxy, 200),
+                ("devling.tailnet.example:8002", 421),
+                ("external.example", 421),
+            ):
+                with self.subTest(host=host):
+                    response = await client.post(
+                        url, headers={**headers, "Host": host}, json=initialize
+                    )
+                    self.assertEqual(response.status_code, status)
 
     async def test_token_creation_retains_a_private_stable_secret(self) -> None:
         token = load_token(self.token_file)

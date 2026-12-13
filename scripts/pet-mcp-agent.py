@@ -15,6 +15,7 @@ def install(
     plist: Path,
     port: int = 18765,
     write_token_file: Path | None = None,
+    allowed_hosts: tuple[str, ...] = (),
 ) -> None:
     for relative in ("pet.config.json", ".venv/bin/python"):
         path = ROOT / relative
@@ -39,6 +40,8 @@ def install(
         arguments.extend(
             ("--write-token-file", str(write_token_file.expanduser().absolute()))
         )
+    for allowed_host in allowed_hosts:
+        arguments.extend(("--allowed-host", allowed_host))
     payload = plistlib.dumps(
         {
             "Label": LABEL,
@@ -73,6 +76,7 @@ def main() -> None:
     parser.add_argument("action", choices=("install", "uninstall", "restart", "status"))
     parser.add_argument("--port", type=port_number, default=18765)
     parser.add_argument("--write-token-file", type=Path)
+    parser.add_argument("--allowed-host", action="append", default=[])
     args = parser.parse_args()
     domain = f"gui/{os.getuid()}"
     service = f"{domain}/{LABEL}"
@@ -80,7 +84,14 @@ def main() -> None:
 
     match args.action:
         case "install":
-            install(domain, service, plist, args.port, args.write_token_file)
+            install(
+                domain,
+                service,
+                plist,
+                args.port,
+                args.write_token_file,
+                tuple(args.allowed_host),
+            )
         case "uninstall":
             unload(service)
             plist.unlink(missing_ok=True)

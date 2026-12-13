@@ -91,8 +91,6 @@ through summarization.
   [pet_daemon/mcp_http.py](pet_daemon/mcp_http.py) supplies authenticated loopback
   HTTP transport and private token files. [scripts/pet-mcp-agent.py](scripts/pet-mcp-agent.py)
   manages its user LaunchAgent.
-  [pet_daemon/tunnel.py](pet_daemon/tunnel.py) renders the private ngrok header policy.
-  [scripts/pet-tunnel-agent.py](scripts/pet-tunnel-agent.py) manages the persistent tunnel.
 - **Notifications:** [pet_daemon/notifications.py](pet_daemon/notifications.py) runs a
   configured command for selected hook events through a durable, bounded outbox.
   See [docs/notifications.md](docs/notifications.md).

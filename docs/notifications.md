@@ -158,4 +158,4 @@ process group and leaves an unacknowledged event queued. Removing `notify` stops
 delivery and preserves the queue for the next time notifications are enabled.
 
 Restart the daemon after changing notification settings or notification code.
-The MCP agent and tunnel do not need a restart for notification delivery changes.
+The MCP agent does not need a restart for notification delivery changes.

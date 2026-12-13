@@ -72,77 +72,19 @@ Use `make restart-mcp-agent`, `make status-mcp-agent`, and
 installing the agent. To rotate the credential, remove the token file and restart
 the service, then update your remote client's credential.
 
-### Remote access through ngrok
+### Remote access through Tailscale
 
-Install and authenticate the [ngrok agent](https://ngrok.com/docs/gateway/endpoints/agent-cli-quickstart),
-then install the persistent tunnel with your ngrok domain:
-
-```sh
-make install-tunnel-agent ARGS='--domain your-domain.ngrok.app'
-```
-
-The user LaunchAgent is `dev.devling.tunnel`. It forwards the configured HTTPS
-endpoint to `http://127.0.0.1:18765`. The domain is stored in its plist and can be
-changed by reinstalling with another `--domain`. The MCP agent runs separately.
-Use `make restart-tunnel-agent`, `make status-tunnel-agent`, and
-`make uninstall-tunnel-agent` to manage the tunnel. Uninstalling retains credentials.
-
-Installation creates `state/pet-mcp-tunnel.secret` and renders
-`state/pet-mcp-ngrok.yml` from [the policy template](../examples/pet-mcp-ngrok.yml).
-Both private files have mode `600` and stay outside version control. The secret
-survives reinstall and restart. Restarting renders the template again. To rotate
-the tunnel secret, remove its file and restart, then update the remote client.
-
-The traffic policy denies requests unless `x-pet-tunnel-key` contains exactly the
-shared secret. It permits only GET, POST, and DELETE on `/mcp` and rewrites the
-upstream Host to `127.0.0.1:18765`. The local MCP server also requires its separate
-bearer token. These rules use ngrok's
-[header variables](https://ngrok.com/docs/gateway/traffic-policy/variables/req),
-[request rules](https://ngrok.com/docs/gateway/traffic-policy/examples/block-unwanted-requests),
-and [Host header override](https://ngrok.com/docs/gateway/traffic-policy/actions/add-headers).
-
-The endpoint can also carry other local MCP servers on their own paths. Each server
-runs its own ngrok agent with an [internal endpoint](https://ngrok.com/docs/universal-gateway/internal-endpoints/)
-such as `https://agent-rc.internal`. List the routes in `state/pet-tunnel-routes.json`, in
-the shape of [the example](../examples/pet-tunnel-routes.json):
-
-```json
-[{"path": "/agent-rc/mcp", "forward": "https://agent-rc.internal"}]
-```
-
-Each route forwards GET, POST, and DELETE on exactly that path with
-[forward-internal](https://ngrok.com/docs/traffic-policy/actions/forward-internal), after the
-`x-pet-tunnel-key` check, so routed requests need the same header. The internal endpoint's
-own policy sets its Host header and path, and its server checks its own bearer token. Paths
-must differ from `/mcp`, and targets must be `https://<name>.internal`. Restart the tunnel
-after changing routes.
-
-Configure your remote MCP client for Streamable HTTP at
-`https://your-domain.ngrok.app/mcp` with these protected
-credentials:
-
-| Header | Private source |
-| --- | --- |
-| `Authorization` | `Bearer ` followed by the value in `state/pet-mcp.token` |
-| `x-pet-tunnel-key` | Value in `state/pet-mcp-tunnel.secret` |
-
-To copy the tunnel secret without printing it:
+Expose the loopback server to your tailnet with [Tailscale Serve](https://tailscale.com/kb/1312/serve),
+then let the server accept the Host header Serve forwards:
 
 ```sh
-pbcopy < state/pet-mcp-tunnel.secret
+tailscale serve --bg --https 8001 http://127.0.0.1:18765
+make install-mcp-agent ARGS='--allowed-host your-mac.your-tailnet.ts.net:8001'
 ```
 
-The public endpoint returns 403 without the tunnel header and 401 with that header
-but no bearer token. Both credentials permit MCP initialization and `tools/list`.
-Clients should omit the browser `Origin` header because the MCP server accepts
-loopback origins only.
-
-Tunnel lifecycle logs are `~/Library/Logs/Devling/tunnel-stdout.log` and
-`tunnel-stderr.log`. The launcher suppresses ngrok's raw output so policy errors
-cannot print the embedded secret. Ngrok request inspection is disabled. Keep the
-account's [Traffic Inspector Full Capture](https://ngrok.com/docs/obs/traffic-inspection/http-requests)
-disabled and exclude headers and bodies from log exports. Full Capture stores
-unredacted credentials and work evidence.
+Configure the remote client for Streamable HTTP at `https://your-mac.your-tailnet.ts.net:8001/mcp`
+with the `Authorization` header. Other Host headers still return 421, and clients should omit
+the browser `Origin` header because the server accepts loopback origins only.
 
 ## Find a thread
 
@@ -346,4 +288,4 @@ seven-day freshness ranking, and closed PR observations ranked last.
 
 Restart the daemon with `make restart-agent` to publish live session snapshots.
 Restart the HTTP MCP agent with `make restart-mcp-agent` to load tool changes.
-Reconnect a stdio client to launch a fresh MCP process. The tunnel needs no restart.
+Reconnect a stdio client to launch a fresh MCP process.

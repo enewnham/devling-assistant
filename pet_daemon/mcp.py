@@ -680,6 +680,13 @@ def main() -> None:
     parser.add_argument(
         "--write-token-file", type=Path, help="Separate bearer for HTTP writes"
     )
+    parser.add_argument(
+        "--allowed-host",
+        action="append",
+        default=[],
+        metavar="HOST:PORT",
+        help="Also accept this exact Host header, such as a local proxy's name",
+    )
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("--port must be between 1 and 65535")
@@ -695,7 +702,12 @@ def main() -> None:
     if args.http:
         try:
             run_http(
-                context, args.token_file, args.host, args.port, args.write_token_file
+                context,
+                args.token_file,
+                args.host,
+                args.port,
+                args.write_token_file,
+                tuple(args.allowed_host),
             )
         except (OSError, ValueError) as error:
             parser.exit(1, f"pet-mcp: {error}\n")
