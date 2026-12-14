@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from anthropic import AsyncAnthropic
@@ -13,16 +14,23 @@ from pet_daemon.commentary.cognition import Cognition
 from pet_daemon.commentary.contracts import ModelRequest
 from pet_daemon.config import Config
 from pet_daemon.daemon import Daemon
-from pet_daemon.domain import ModelPurpose, SpeechReason
+from pet_daemon.domain import ModelPurpose, PullRequestState, SpeechReason
 from pet_daemon.naming import NamingConfig, SessionName, SessionNaming
+from pet_daemon.repository_identity import RemoteRepository
 from pet_daemon.runtime import HookEvent
 from pet_daemon.storage import Memory
+from pet_daemon.work.models import IntentEvidence
+from pet_daemon.work.observations import (
+    PullRequest,
+    PullRequestObservation,
+    SessionObservation,
+)
 
 
 class FakeModel:
     def __init__(self) -> None:
         self.calls: list[ModelRequest] = []
-        self.response: dict[str, object] = {"name": "fix sockets"}
+        self.responses = ["fix sockets"]
         self.error: Exception | None = None
 
     async def complete(
@@ -37,7 +45,9 @@ class FakeModel:
         self.calls.append(request)
         if self.error is not None:
             raise self.error
-        return self.response
+        return {
+            "name": self.responses[min(len(self.calls) - 1, len(self.responses) - 1)]
+        }
 
 
 def test_naming_configuration_and_name_schema(tmp_path: Path) -> None:
@@ -47,27 +57,8 @@ def test_naming_configuration_and_name_schema(tmp_path: Path) -> None:
             NamingConfig(command=command)
     with pytest.raises(ValidationError):
         NamingConfig.model_validate({"command": ["callback"], "debounce_seconds": 0})
-    for name in (
-        "sockets",
-        "fix sockets",
-        "wm 730",
-        "naming design",
-        "wm 730 adr",
-        "raycast reset",
-        "explain tabbar",
-    ):
+    for name in ("Fix sockets", "four plain lowercase words", "agent-rc", "WM-730"):
         assert SessionName(name=name).name == name
-    for name in (
-        "",
-        "Fix sockets",
-        "four plain lowercase words",
-        "fix  sockets",
-        "agent-rc",
-        "-agent",
-        "agent-",
-    ):
-        with pytest.raises(ValidationError):
-            SessionName(name=name)
 
 
 class NamingTests(unittest.IsolatedAsyncioTestCase):
@@ -78,7 +69,6 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
         self.config = Config(pet_dir=self.root)
         self.model = FakeModel()
         self.payloads: list[dict[str, object]] = []
-        self.marks: dict[str, object] = {}
         self.callback_success = True
         self.callback_error: Exception | None = None
         self.naming = self.create_naming()
@@ -93,11 +83,20 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
             zmx_session="terminal",
         )
 
+    def record(self, hook: HookEvent) -> None:
+        self.memory.work.record_session(
+            SessionObservation(
+                session=hook.subject,
+                location=hook.repo,
+                reports=(IntentEvidence(session=hook.subject, text=hook.goal or ""),),
+                pull_request=hook.pull_request,
+            )
+        )
+
     def create_naming(self) -> SessionNaming:
         cognition = Cognition(self.model, self.config, memory=self.memory)
         return SessionNaming(
             NamingConfig(command=("callback",)),
-            lambda hook: self.marks,
             self.memory,
             self.model,
             cognition.request,
@@ -115,7 +114,7 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
         return self.callback_success
 
     async def finish_naming(self) -> None:
-        await asyncio.gather(*tuple(self.naming.tasks))
+        await asyncio.gather(*tuple(self.naming.tasks.values()))
 
     async def asyncTearDown(self) -> None:
         await self.naming.close()
@@ -125,36 +124,83 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
     async def test_first_intent_names_once_and_preserves_callback_identifiers(
         self,
     ) -> None:
+        self.record(self.hook)
         self.naming.ingest(self.hook)
-        assert len(self.naming.tasks) == 1
-        self.naming.ingest(self.hook.model_copy(update={"goal": "Another prompt"}))
+        self.naming.ingest(self.hook)
         await self.finish_naming()
-        self.marks["title"] = "Change task"
-        self.naming.ingest(self.hook.model_copy(update={"goal": "Third prompt"}))
+        self.naming.ingest(self.hook)
         await self.finish_naming()
         assert len(self.model.calls) == 1
-        assert self.payloads == [
-            {
-                "harness": "codex",
-                "session": "thread",
-                "thread_id": "thread",
-                "zmx_session": "terminal",
-                "cwd": "/repo",
-                "name": "fix sockets",
-            }
-        ]
+        (payload,) = self.payloads
+        assert payload["name"] == "fix sockets"
+        assert payload["harness"] == "codex"
+        assert payload["thread_id"] == payload["session"] == "thread"
+        assert payload["zmx_session"] == "terminal"
+        assert payload["pr"] == 7
+        assert payload["proposal_id"]
 
-    async def test_three_word_name_is_delivered_unchanged(self) -> None:
-        self.model.response = {"name": "wm 730 adr"}
+    async def test_names_the_specific_child_and_pr_from_first_intent(self) -> None:
+        self.hook.goal = "Review https://linear.app/team/issue/WM-701/hold-monitors"
+        self.record(self.hook)
+        self.hook.goal = "Another prompt"
+        self.record(self.hook)
+        url = "https://github.com/example/repo/pull/7"
+        self.memory.work.observe(
+            PullRequestObservation(
+                ref=url,
+                checked_at=1,
+                pr=PullRequest(
+                    number=7,
+                    url=url,
+                    state=PullRequestState.OPEN,
+                    merged_at=None,
+                    repository=RemoteRepository(value="github.com/example/repo"),
+                    title="Hold monitors for deals",
+                ),
+            )
+        )
         self.naming.ingest(self.hook)
         await self.finish_naming()
-        assert [payload["name"] for payload in self.payloads] == ["wm 730 adr"]
+        facts = json.loads(self.model.calls[0]["messages"][0]["content"])
+        assert facts["first_prompt"].startswith("Review")
+        assert facts["pr_subject"] == "Hold monitors for deals"
+        assert facts["ticket_subject"] == "hold monitors"
+        assert self.payloads[0]["ticket"] == "WM-701"
 
-    async def test_name_over_twelve_characters_is_delivered_unchanged(self) -> None:
-        self.model.response = {"name": "explain tabbar"}
-        self.naming.ingest(self.hook)
-        await self.finish_naming()
-        assert [payload["name"] for payload in self.payloads] == ["explain tabbar"]
+    async def test_one_correction_then_accept_even_if_the_second_contains_an_id(
+        self,
+    ) -> None:
+        for first, issue in (
+            ("wm 695 retry", "identifier"),
+            ("#20746", "identifier"),
+            ("pr 20746 review", "identifier"),
+            ("WM-695", "identifier"),
+            ("~/sc/backend", "path"),
+            ("src/agents.tsx", "path"),
+        ):
+            self.model.calls.clear()
+            self.model.responses = [first, "WM-701 Hold monitors"]
+            hook = self.hook.model_copy(update={"session": first})
+            self.record(hook)
+            self.naming.ingest(hook)
+            await self.finish_naming()
+            assert len(self.model.calls) == 2
+            facts = json.loads(self.model.calls[1]["messages"][0]["content"])
+            assert issue in facts["feedback"]
+            assert facts["previous_name"] == first
+            assert self.payloads[-1]["first"] == first
+            assert self.payloads[-1]["name"] == "WM-701 Hold monitors"
+
+    async def test_later_proposals_replace_names_and_allow_duplicates(self) -> None:
+        self.record(self.hook)
+        self.model.responses = ["Hold monitors", "Hold monitors", "Deal monitor tests"]
+        for _ in range(3):
+            await self.naming.name(self.hook.subject, "terminal")
+        assert [payload["name"] for payload in self.payloads] == self.model.responses
+        assert (
+            self.memory.db.execute("SELECT name FROM session_names").fetchone()[0]
+            == "Deal monitor tests"
+        )
 
     async def test_subagents_and_sessions_without_zmx_are_ignored(self) -> None:
         for changes in (
@@ -171,98 +217,58 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
             == 0
         )
 
-    async def test_invalid_names_deliver_nothing_and_are_never_retried(self) -> None:
-        for index, name in enumerate(
-            ("", "Fix sockets", "agent-rc", "four plain lowercase words")
-        ):
-            self.model.response = {"name": name}
-            hook = self.hook.model_copy(update={"session": f"invalid-{index}"})
-            with self.assertLogs("pet-daemon", level="WARNING") as logged:
-                self.naming.ingest(hook)
-                await self.finish_naming()
-            assert any("naming.failed" in entry for entry in logged.output)
-            self.naming.ingest(hook)
-        assert len(self.model.calls) == 4
-        assert self.payloads == []
+    async def test_failed_generation_is_reported_and_does_not_consume_intent(
+        self,
+    ) -> None:
+        self.record(self.hook)
+        self.model.error = TimeoutError()
+        self.naming.ingest(self.hook)
+        await self.finish_naming()
+        assert self.payloads[0]["error"] == "TimeoutError"
+        assert not self.memory.has_session_name(self.hook.subject)
+        self.model.error = None
+        self.naming.ingest(self.hook)
+        await self.finish_naming()
+        assert self.payloads[1]["name"] == "fix sockets"
 
-    async def test_model_failures_are_never_retried(self) -> None:
-        for index, error in enumerate(
-            (TimeoutError("model timeout"), ValueError("bad response"))
-        ):
-            self.model.error = error
-            hook = self.hook.model_copy(update={"session": f"failure-{index}"})
-            self.naming.ingest(hook)
-            await self.finish_naming()
-            self.naming.ingest(hook)
-        assert len(self.model.calls) == 2
-        assert self.payloads == []
-
-    async def test_prompt_is_bounded_and_all_checkout_facts_are_redacted(self) -> None:
+    async def test_prompt_is_bounded_and_redacted(self) -> None:
         secret = "sk-abcdefghijklmnop"
-        self.marks.update(title=f"Repair {secret}", goal=f"Build {secret}")
-        prompt = "```python\nfix_socket()\n```\n" + secret + " " + "x" * 5000
-        self.naming.ingest(
-            self.hook.model_copy(
-                update={
-                    "goal": prompt,
-                    "repo": f"/repo/{secret}",
-                    "branch": secret,
-                    "pull_request": f"https://example.com/{secret}",
-                }
-            )
-        )
+        self.hook.goal = secret + " " + "x" * 5000
+        self.record(self.hook)
+        self.naming.ingest(self.hook)
         await self.finish_naming()
         content = self.model.calls[0]["messages"][0]["content"]
         assert secret not in content
         facts = json.loads(content)
-        assert facts["first_prompt"].startswith(
-            "```python\nfix_socket()\n```\n[REDACTED]"
-        )
+        assert facts["first_prompt"].startswith("[REDACTED]")
         assert len(facts["first_prompt"]) == 4000 - len(secret) + len("[REDACTED]")
-        assert facts["first_prompt"].endswith("x" * 100)
-        assert "x" * 4000 not in facts["first_prompt"]
-        assert facts["repo"] == "/repo/[REDACTED]"
-        assert facts["branch"] == "[REDACTED]"
-        assert facts["pull_request"] == "https://example.com/[REDACTED]"
-        assert facts["title"] == "Repair [REDACTED]"
-        assert facts["goal"] == "Build [REDACTED]"
+        assert "/repo" not in content
 
-    async def test_names_and_failed_attempts_survive_storage_restart(self) -> None:
-        self.naming.ingest(self.hook)
-        await self.finish_naming()
-        self.model.error = TimeoutError()
-        failed_hook = self.hook.model_copy(update={"session": "failed"})
-        self.naming.ingest(failed_hook)
-        await self.finish_naming()
-        await self.naming.close()
-        self.memory.close()
-        self.memory = Memory(self.root / "memory.sqlite3", "test")
-        self.naming = self.create_naming()
-        rows = self.memory.db.execute(
-            "SELECT session,name FROM session_names ORDER BY session"
-        ).fetchall()
-        assert [(row["session"], row["name"]) for row in rows] == [
-            ("failed", None),
-            ("thread", "fix sockets"),
-        ]
-        self.naming.ingest(self.hook)
-        self.naming.ingest(failed_hook)
-        await self.finish_naming()
-        assert len(self.model.calls) == 2
-        assert len(self.payloads) == 1
-
-    async def test_failed_callback_is_never_repeated(self) -> None:
+    async def test_failed_delivery_retries_identical_proposal(self) -> None:
+        self.record(self.hook)
         self.callback_error = OSError("command unavailable")
-        self.naming.ingest(self.hook)
-        await self.finish_naming()
-        self.naming.ingest(self.hook)
-        await self.finish_naming()
+
+        async def recover(delay: float) -> None:
+            self.callback_error = None
+
+        with patch("pet_daemon.naming.asyncio.sleep", recover):
+            self.naming.ingest(self.hook)
+            await self.finish_naming()
         assert len(self.model.calls) == 1
-        assert len(self.payloads) == 1
+        assert len(self.payloads) == 2
+        assert self.payloads[0] == self.payloads[1]
 
     async def test_harnesses_with_same_native_id_are_distinct(self) -> None:
-        self.naming.ingest(self.hook)
-        self.naming.ingest(self.hook.model_copy(update={"source": "claude"}))
+        for source in ("claude", "codex"):
+            hook = HookEvent(
+                source=source,
+                session="thread",
+                event="intent",
+                zmx_session="terminal",
+                goal="Fix sockets",
+            )
+            self.record(hook)
+            self.naming.ingest(hook)
         await self.finish_naming()
         assert {payload["harness"] for payload in self.payloads} == {"codex", "claude"}
 
@@ -297,7 +303,7 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
                     daemon.naming.client = self.model
                     daemon.naming.runner = self.run_callback
                     daemon.receive(json.dumps(self.hook.packet()).encode())
-                    await asyncio.gather(*tuple(daemon.naming.tasks))
+                    await asyncio.gather(*tuple(daemon.naming.tasks.values()))
                 finally:
                     await daemon.close()
         assert len(self.model.calls) == 1

@@ -12,45 +12,43 @@ Naming is disabled by default. Enable it with a `naming` block in
 }
 ```
 
-At the first `intent` of a top-level session with a `zmx_session`, Devling
-immediately asks its configured Anthropic model to name the work. Sessions with
-a parent and sessions without a zmx identifier are ignored. Later prompts and
-workstream mark changes do not trigger naming.
+Devling uses the first recorded intent of a top-level conversation in zmx.
+It sends up to 4,000 characters of cleaned user prose and the available child
+ticket and PR subjects to the configured model. The subjects come from the
+ticket link and the PR observed for the request. The notification redactor
+runs before generation. The model receives no separate directory or branch.
 
-The model receives the first prompt through `report_prose`, bounded to 4,000
-characters, plus the checkout repository path, branch, pull request, and workstream
-mark title and goal when set. The existing notification redactor processes all
-input before the request. The model uses the configured model and request timeout.
-The prompt asks for a short name of about 12 characters. The response schema
-requires one to three plain words containing lowercase letters and digits,
-separated by single spaces. Examples include `naming design`, `wm 730 adr`, and
-`raycast reset`. Hyphens are rejected. Length is a target, with no enforced limit.
-Names are delivered exactly as validated.
+Aim for a few plain words that fit a phone slot, such as **Hold monitors**.
+If the first answer contains an identifier or path, Devling gives that feedback
+to the model once. It accepts the second answer unconditionally. A model error
+leaves the first intent available for the next request.
 
-The `session_names` table records the attempt before the model request and stores
-a valid name before delivery. A restart preserves the attempt. A model error,
-timeout, or invalid output logs `naming.failed` and leaves the session unnamed.
-Each session gets one attempt, with no retries or renames.
-
-The command receives one JSON object on stdin:
+Each proposal replaces the stored name for that harness and thread.
+The callback receives a JSON object on stdin with a stable proposal ID.
 
 ```json
 {
+  "proposal_id": "84c788a926a143059b06c40f97c19c71",
+  "prompt_version": 2,
   "harness": "codex",
   "session": "native-session-id",
   "thread_id": "native-session-id",
   "zmx_session": "terminal-session",
   "cwd": "/path/to/checkout",
-  "name": "socket fix"
+  "ticket": "WM-701",
+  "pr": 20746,
+  "first": "wm 701",
+  "feedback": "an identifier",
+  "name": "Hold monitors"
 }
 ```
 
-`thread_id` is the harness's native session identifier, also exposed as `session`.
-A missing cwd is `null`. Devling supplies this contract without depending on
-an agent management tool.
+The optional `first` and `feedback` fields describe a second request.
+The `ticket` and `pr` fields supply separate badges and can be null.
+A generation failure supplies the exception class in `error` and omits `name`.
+The receiver records the failure and leaves the displayed name alone.
 
-The argv command executes directly with the fixed system `PATH` used by
-[notifications](notifications.md). Stdout and stderr are discarded. The callback
-uses `timeout_seconds`. Timeout and shutdown kill the command's process group.
-A failed callback is logged and is not retried. Removing the `naming` block
-disables naming.
+Devling saves the proposal before delivery. A failed callback gets two retries
+with the same bytes after one and two seconds. The command uses the same fixed
+system PATH and process timeout as [notifications](notifications.md).
+A daemon restart cancels in-flight work. Removing the naming block disables naming.

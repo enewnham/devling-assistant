@@ -146,7 +146,6 @@ class Daemon:
         self.naming = (
             SessionNaming(
                 config.naming,
-                self.notification_marks,
                 memory,
                 cognition.client,
                 cognition.request,

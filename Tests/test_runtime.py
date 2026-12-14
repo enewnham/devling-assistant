@@ -2723,7 +2723,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["name"], "fix sockets")
         self.assertEqual(payload["zmx_session"], "work")
         naming = require(self.daemon.naming)
-        await asyncio.gather(*tuple(naming.tasks))
+        await asyncio.gather(*tuple(naming.tasks.values()))
         await self.daemon.close()
         output.unlink()
         self.daemon = Daemon(self.config, self.client)
