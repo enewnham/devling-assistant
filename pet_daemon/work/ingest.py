@@ -97,6 +97,7 @@ class WorkIngestion:
             for payload in observation.reports:
                 appended = self.repository.append_report(
                     SessionReport(
+                        agent_rc=observation.agent_rc,
                         payload=payload,
                         context=context.model_copy(),
                         observed_at=observation.capture_at

@@ -101,6 +101,11 @@ assignments, authorization headers, private keys, known token prefixes, and URL
 passwords. Review which sessions you include because arbitrary secrets in prose
 cannot be reliably recognized.
 
+When the harness, thread and terminal match one live agent-rc session,
+`agent_rc` carries its session UUID, zmx instance and available work assignment.
+Retries keep the original event ID and binding. The local notification router
+skips events with a missing or changed binding, including a reused zmx name.
+
 Use a wrapper to pipe the event to curl. Save this example as an executable at
 the command path above, replacing the placeholder URL when you choose a receiver:
 

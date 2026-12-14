@@ -10,12 +10,13 @@ from ..domain import (
     EvidenceSource,
     PullRequestState,
 )
-from ..identity import SessionIdentity
+from ..identity import LocalSession, SessionIdentity
 from ..repository_identity import RemoteRepository, RepositoryIdentity
 from .models import RelatedLink, ReportPayload
 
 
 class SessionObservation(BaseModel):
+    agent_rc: LocalSession | None = None
     capture_at: float | None = None
     origin: SessionIdentity | None = None
     hook_kind: str | None = None

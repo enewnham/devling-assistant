@@ -60,6 +60,24 @@ class NotificationTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(len(payload["last_assistant_message"].encode()), 2048)
         self.assertEqual(self.count(), 0)
 
+    async def test_delivery_retries_keep_the_captured_binding_and_event_id(
+        self,
+    ) -> None:
+        link = {
+            "session_id": "local-one",
+            "zmx_id": "47:100",
+            "pr": "org/backend#4",
+            "work_id": "WM-35",
+        }
+        self.queue.ingest(self.hook(zmx_session="same-name", agent_rc=link))
+        stored = json.loads(
+            self.queue.db.execute("SELECT payload FROM outbox").fetchone()[0]
+        )
+        for attempt in (1, 2):
+            payload = json.loads(self.queue.delivery_payload(stored, attempt))
+            self.assertEqual(payload["agent_rc"], link)
+            self.assertEqual(payload["id"], stored["id"])
+
     async def test_filters_require_matching_patterns_labels_and_attention(self) -> None:
         self.queue.config = NotifyConfig(
             command=self.command,

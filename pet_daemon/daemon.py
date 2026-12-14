@@ -12,6 +12,7 @@ from typing import Never, cast
 
 from anthropic import AsyncAnthropic
 
+from . import agent_rc
 from .application import Application
 from .attention import Attention
 from .behavior.controller import Behavior
@@ -261,6 +262,7 @@ class Daemon:
         if packet.get("kind") == "event":
             hook = normalize_hook(packet)
             if hook is not None:
+                hook.agent_rc = agent_rc.capture(hook, agent_rc.sessions_path())
                 self.application.ingest(hook)
                 if self.naming is not None:
                     self.naming.ingest(hook)

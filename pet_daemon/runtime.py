@@ -24,7 +24,7 @@ from .domain import (
     SessionSource,
     WaitingKind,
 )
-from .identity import SessionIdentity
+from .identity import LocalSession, SessionIdentity
 from .types import JSONObject
 
 type ProcessPacket = dict[str, object]
@@ -143,6 +143,7 @@ class ProcessIdentity(BaseModel):
 
 
 class HookEvent(BaseModel):
+    agent_rc: LocalSession | None = None
     kind: Literal["event"] = "event"
     source: SessionSource
     session: str = Field(min_length=1)

@@ -237,6 +237,18 @@ def is_active(thread: Thread, now: float) -> bool:
     return False
 
 
+def assignments(thread: Thread, limit: int) -> list[dict[str, object]]:
+    latest: dict[str, dict[str, object]] = {}
+    for source in thread.reports:
+        link = source.provenance.get("agent_rc")
+        if isinstance(link, dict):
+            latest.setdefault(
+                link["session_id"],
+                {"session": source.provenance["session"], "agent_rc": link},
+            )
+    return list(latest.values())[:limit]
+
+
 def thread_summary(thread: Thread, limit: int) -> dict[str, object]:
     summary = thread.reports[0] if thread.reports else thread.observations[0]
     prose = summary.text.lstrip()
@@ -253,6 +265,7 @@ def thread_summary(thread: Thread, limit: int) -> dict[str, object]:
         "id": thread.id,
         "checkout": thread.checkout,
         "sessions": sessions[:limit],
+        "assignments": assignments(thread, limit),
         "sessions_truncated": len(sessions) > limit,
         "last_activity_at": thread.last_activity_at,
         "last_activity_source": activity_source,

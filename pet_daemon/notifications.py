@@ -300,6 +300,10 @@ class Notifications:
             "last_assistant_message": bounded(hook.progress),
             "workstream_marks": notification_marks(marks),
         }
+        if hook.agent_rc:
+            payload["agent_rc"] = hook.agent_rc.model_dump(
+                mode="json", exclude_none=True
+            )
         due = now
         if request is not None:
             payload["_permission_request"] = request.hook.model_dump(

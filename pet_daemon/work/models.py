@@ -13,7 +13,7 @@ from ..domain import (
     LinkRelationship,
     PullRequestState,
 )
-from ..identity import SessionIdentity
+from ..identity import LocalSession, SessionIdentity
 from ..repository_identity import RepositoryIdentity
 
 if TYPE_CHECKING:
@@ -179,6 +179,7 @@ class ReportContext(BaseModel):
 
 
 class SessionReport(BaseModel):
+    agent_rc: LocalSession | None = None
     payload: ReportPayload
     context: ReportContext
     observed_at: float

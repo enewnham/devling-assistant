@@ -117,6 +117,12 @@ is the branch captured with that report. Repository state remains a separate
 observation with its collection time. A later checkout observation never rewrites
 what an earlier report said.
 
+A matched local report carries `provenance.agent_rc` with the session UUID,
+zmx instance and any assigned work ID, ticket, branch and PR
+(`owner/repo#number`) at capture. A report from the checkout root can carry
+an assigned PR even when the checkout has no observed PR. The thread's
+`assignments` list shows the latest captured link for each local session.
+
 ## Mark a workstream
 
 `mark_workstream(id, author, reason, ...)` appends caller judgments. Supply a caller

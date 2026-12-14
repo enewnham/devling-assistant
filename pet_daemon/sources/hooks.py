@@ -19,6 +19,7 @@ def normalize_hook(packet: object) -> HookEvent | None:
         return None
     data = dict(packet)
     data.pop("kind", None)
+    data.pop("agent_rc", None)
     if "manual" in data:
         data["manual"] = bool(data["manual"])
     data["owner"] = ProcessIdentity.parse(data.get("owner"))

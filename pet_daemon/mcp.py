@@ -119,6 +119,11 @@ def report_source(row: sqlite3.Row) -> Source:
             "context": report.context.model_dump(mode="json"),
             "hook_kind": report.hook_kind,
             **(
+                {"agent_rc": report.agent_rc.model_dump(mode="json", exclude_none=True)}
+                if report.agent_rc
+                else {}
+            ),
+            **(
                 {
                     "execution": {
                         "event": report.payload.event,
