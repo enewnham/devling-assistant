@@ -113,7 +113,8 @@ check: lint test
 	bash -n bin/pet-demo
 	bash -n bin/pet-notify
 	bash -n scripts/pet-hook
-	bash -n scripts/pet-agent-run
+	bash -n scripts/devling
+	bash -n scripts/devling-mcp
 
 assets:
 	scripts/fetch-assets.sh $(ARGS)

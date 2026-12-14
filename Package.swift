@@ -11,7 +11,7 @@ let package = Package(
         .target(name: "PetCore"),
         .executableTarget(name: "PetOverlay", dependencies: ["PetCore"]),
         .executableTarget(name: "AssetImporter", path: "scripts",
-                          exclude: ["pet-hook", "pet-agent-run", "pet-agent.py", "fetch-assets.sh",
+                          exclude: ["pet-hook", "devling", "devling-mcp", "pet-agent.py", "fetch-assets.sh",
                                     "unpack-assets.py", "check-desktop.py"],
                           sources: ["import-assets.swift"]),
         .testTarget(name: "PetCoreTests", dependencies: ["PetCore"]),

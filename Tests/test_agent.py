@@ -21,8 +21,8 @@ class AgentTests(unittest.TestCase):
             checkout = Path(directory) / "pet checkout"
             scripts = checkout / "scripts"
             scripts.mkdir(parents=True)
-            launcher = scripts / "pet-agent-run"
-            shutil.copyfile(ROOT / "scripts/pet-agent-run", launcher)
+            launcher = scripts / "devling"
+            shutil.copy(ROOT / "scripts/devling", launcher)
             python = checkout / ".venv/bin/python"
             python.parent.mkdir(parents=True)
             python.write_text(
@@ -33,7 +33,7 @@ class AgentTests(unittest.TestCase):
             for value in ("first value", "changed value"):
                 (checkout / ".env").write_text(f"PET_AGENT_TEST='{value}'\n")
                 result = subprocess.run(
-                    ["/bin/bash", str(launcher)],
+                    [str(launcher)],
                     cwd=directory,
                     capture_output=True,
                     text=True,

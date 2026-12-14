@@ -33,7 +33,7 @@ def install(domain: str, service: str, plist: Path) -> None:
     payload = plistlib.dumps(
         {
             "Label": LABEL,
-            "ProgramArguments": ["/bin/bash", str(ROOT / "scripts/pet-agent-run")],
+            "ProgramArguments": [str(ROOT / "scripts/devling")],
             "WorkingDirectory": str(ROOT),
             "EnvironmentVariables": {"PATH": os.environ["PATH"]},
             "RunAtLoad": True,
