@@ -1,0 +1,11 @@
+# Mechanical commits hidden from git blame.
+# Enable locally: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: format Python code with Ruff
+c64a7efe12ba3486e0e76ef45f63e96cdf05f39a
+# refactor: group session activity and pet behavior into packages
+6ae6c7c4cb5b17689f1896819dd6f604b19302f3
+# chore: rename Simple Pet to Devling
+51b8e15430741bf4e2d3ff82204eb745450d5fd7
+# Give the Devling daemon and overlay their own project directories
+e80c48aafecb34538231a4d5c58c2cf10e01b4b8
