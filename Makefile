@@ -2,7 +2,8 @@
 
 SWIFT_FLAGS ?= --disable-sandbox
 PYTHON_TEST_WORKERS ?= 4
-PYTHON_PATHS ?= .
+PYTHON_PATHS ?= daemon/pet_daemon daemon/tests scripts
+UV_RUN = uv run --project daemon --locked
 SWIFT_TESTING_PLUGIN = $(wildcard $(dir $(shell xcrun --find swiftc))../lib/swift/host/plugins/testing/libTestingMacros.dylib)
 SWIFT_TEST_FLAGS = $(SWIFT_FLAGS) $(if $(SWIFT_TESTING_PLUGIN),-Xswiftc -load-plugin-library -Xswiftc $(SWIFT_TESTING_PLUGIN))
 UV_CACHE_DIR ?= $(CURDIR)/.cache/uv
@@ -10,18 +11,18 @@ UV_PYTHON_INSTALL_DIR ?= $(CURDIR)/.cache/uv/python
 export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR
 
 setup:
-	uv sync --locked --python 3.15
+	uv sync --project daemon --locked --python 3.15
 
 build:
-	CI=true xcrun swift build -c release $(SWIFT_FLAGS)
+	CI=true xcrun swift build --package-path overlay -c release $(SWIFT_FLAGS)
 	# Replace the executable's inode to preserve macOS signature validation.
-	install -m 755 "$$(CI=true xcrun swift build -c release $(SWIFT_FLAGS) --show-bin-path)/pet-overlay" .build/pet-overlay.tmp
-	mv -f .build/pet-overlay.tmp .build/pet-overlay
+	install -m 755 "$$(CI=true xcrun swift build --package-path overlay -c release $(SWIFT_FLAGS) --show-bin-path)/pet-overlay" overlay/.build/pet-overlay.tmp
+	mv -f overlay/.build/pet-overlay.tmp overlay/.build/pet-overlay
 
-importer: .build/debug/AssetImporter
+importer: overlay/.build/debug/AssetImporter
 
-.build/debug/AssetImporter: scripts/import-assets.swift Package.swift
-	CI=true xcrun swift build $(SWIFT_TEST_FLAGS) --product AssetImporter
+overlay/.build/debug/AssetImporter: overlay/Sources/AssetImporter/main.swift overlay/Package.swift
+	CI=true xcrun swift build --package-path overlay $(SWIFT_TEST_FLAGS) --product AssetImporter
 
 run: setup build
 	bin/pet-daemon
@@ -30,28 +31,28 @@ demo: setup build
 	bin/pet-demo $(ARGS)
 
 install-agent: setup build
-	.venv/bin/python -m scripts.pet-agent install
+	daemon/.venv/bin/python -m scripts.pet-agent install
 
 uninstall-agent:
-	.venv/bin/python -m scripts.pet-agent uninstall
+	daemon/.venv/bin/python -m scripts.pet-agent uninstall
 
 restart-agent:
-	.venv/bin/python -m scripts.pet-agent restart
+	daemon/.venv/bin/python -m scripts.pet-agent restart
 
 status-agent:
-	.venv/bin/python -m scripts.pet-agent status
+	daemon/.venv/bin/python -m scripts.pet-agent status
 
 install-mcp-agent: setup
-	.venv/bin/python -m scripts.pet-mcp-agent install $(ARGS)
+	daemon/.venv/bin/python -m scripts.pet-mcp-agent install $(ARGS)
 
 uninstall-mcp-agent:
-	.venv/bin/python -m scripts.pet-mcp-agent uninstall
+	daemon/.venv/bin/python -m scripts.pet-mcp-agent uninstall
 
 restart-mcp-agent:
-	.venv/bin/python -m scripts.pet-mcp-agent restart
+	daemon/.venv/bin/python -m scripts.pet-mcp-agent restart
 
 status-mcp-agent:
-	.venv/bin/python -m scripts.pet-mcp-agent status
+	daemon/.venv/bin/python -m scripts.pet-mcp-agent status
 
 ifneq ($(strip $(ARGS)),)
 test:
@@ -61,55 +62,56 @@ test: test-swift test-python
 endif
 
 test-swift: setup
-	@desktop=$$(uv run --locked python scripts/check-desktop.py) || exit $$?; \
+	@desktop=$$($(UV_RUN) python scripts/check-desktop.py) || exit $$?; \
 	swift_filter=; \
 	if [ "$$desktop" != 1 ]; then \
 		echo "Desktop access unavailable; skipping overlay tests."; \
 		swift_filter="--skip PetOverlayTests"; \
 	fi; \
-	CI=true xcrun swift test $(SWIFT_TEST_FLAGS) $$swift_filter $(ARGS)
+	CI=true xcrun swift test --package-path overlay $(SWIFT_TEST_FLAGS) $$swift_filter $(ARGS)
 
 test-python: setup
 	@ps -ww -axo pid=,ppid=,lstart=,stat=,command= >/dev/null 2>&1 || { \
 		echo "Process tests require ps access. Run make test outside the agent sandbox." >&2; \
 		exit 1; \
 	}
-	@desktop=$$(uv run --locked python scripts/check-desktop.py) || exit $$?; \
+	@desktop=$$($(UV_RUN) python scripts/check-desktop.py) || exit $$?; \
 	if [ "$$desktop" = 1 ]; then \
 		echo "Desktop access available; running Python tests."; \
 	else \
 		echo "Desktop access unavailable; skipping desktop tests."; \
 	fi; \
-	PET_DESKTOP_CHECK=$$desktop uv run --locked python -m pytest $(if $(strip $(ARGS)),$(ARGS),Tests) -n $(PYTHON_TEST_WORKERS) --dist worksteal -v
+	PYTHONPATH=daemon PET_DESKTOP_CHECK=$$desktop $(UV_RUN) python -m pytest $(if $(strip $(ARGS)),$(ARGS),daemon/tests) -n $(PYTHON_TEST_WORKERS) --dist worksteal -v
 
 lint: lint-python lint-swift complexity
 
 lint-python: setup
-	uv run --locked ruff check $(PYTHON_PATHS)
-	uv run --locked ruff format --check $(PYTHON_PATHS)
-	uv run --locked ty check $(PYTHON_PATHS)
+	$(UV_RUN) ruff check $(PYTHON_PATHS)
+	$(UV_RUN) ruff format --check $(PYTHON_PATHS)
+	$(UV_RUN) ty check --project daemon $(PYTHON_PATHS)
 
-lint-swift complexity-swift: export DYLD_FRAMEWORK_PATH := $(dir $(shell xcrun --find swiftc))../lib$(if $(DYLD_FRAMEWORK_PATH),:$(DYLD_FRAMEWORK_PATH))
+SWIFT_FRAMEWORK_PATH := $(dir $(shell xcrun --find swiftc))../lib$(if $(DYLD_FRAMEWORK_PATH),:$(DYLD_FRAMEWORK_PATH))
 
 lint-swift:
-	swiftlint lint --strict --no-cache --config .swiftlint.yml
+	cd overlay && DYLD_FRAMEWORK_PATH="$(SWIFT_FRAMEWORK_PATH)" swiftlint lint --strict --no-cache --config .swiftlint.yml
 
 complexity: complexity-python complexity-swift
 
 complexity-python: setup
-	uv run --locked ruff check pet_daemon --select C901,PLR0915 --output-format concise
+	$(UV_RUN) ruff check daemon/pet_daemon --select C901,PLR0915 --output-format concise
 
 complexity-swift:
-	swiftlint lint --strict --no-cache --config .swiftlint-complexity.yml
+	cd overlay && DYLD_FRAMEWORK_PATH="$(SWIFT_FRAMEWORK_PATH)" swiftlint lint --strict --no-cache --config .swiftlint-complexity.yml
 
 format: setup
-	uv run --locked ruff format $(PYTHON_PATHS)
+	$(UV_RUN) ruff format $(PYTHON_PATHS)
 
 check: lint test
 	bash -n scripts/fetch-assets.sh
 	bash -n examples/pet-run
 	bash -n bin/pet-daemon
 	bash -n bin/pet-mcp
+	bash -n bin/pet-inspect
 	bash -n bin/pet-demo
 	bash -n bin/pet-notify
 	bash -n scripts/pet-hook
@@ -120,4 +122,4 @@ assets:
 	scripts/fetch-assets.sh $(ARGS)
 
 clean:
-	swift package clean
+	swift package --package-path overlay clean

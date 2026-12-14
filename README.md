@@ -76,6 +76,25 @@ examples/pet-run pytest
 - [Command notifications](docs/notifications.md) run a local command on selected agent events.
 - [MCP](docs/mcp.md) gives other agents access to captured work.
 
+## Development
+
+Run Make from the repository root. The Python daemon uses [daemon/](daemon/)
+and its own virtual environment in `daemon/.venv`. The Swift package in
+[overlay/](overlay/) builds the overlay and asset importer in `overlay/.build`.
+Set `overlay_binary` in `pet.config.json` to `overlay/.build/pet-overlay`.
+
+```sh
+make setup
+make build
+make importer
+make check
+```
+
+Install SwiftLint for `make check`. Run checks from a desktop session with
+process access to include the AppKit and process tests. To focus on one suite,
+run `make test-python ARGS='daemon/tests/test_notify.py'` or
+`make test-swift ARGS='--filter PetCoreTests'`.
+
 ## License and attribution
 
 Devling is a fork and rebuild of [OpenPets](https://github.com/OpenPetsHQ/openpets). Credit goes to the OpenPets authors for the original project and artwork.

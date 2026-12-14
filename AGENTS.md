@@ -17,7 +17,7 @@ make test-python
 make test-swift
 
 # Run specific tests
-make test-python ARGS='Tests/test_notify.py'
+make test-python ARGS='daemon/tests/test_notify.py'
 make test-swift ARGS='--filter PetCoreTests'
 ```
 
@@ -40,68 +40,69 @@ through summarization.
   returns within harness hook timeouts on a loaded machine.
   [bin/pet-notify](bin/pet-notify) sends commands. [examples/](examples/) contains
   coding tool hook configurations and a command wrapper.
-  [pet_daemon/user_text.py](pet_daemon/user_text.py) extracts bounded user prose for sentiment scoring.
-- **Application flow:** [pet_daemon/daemon.py](pet_daemon/daemon.py) owns sockets,
-  process startup, shutdown, and wiring. [pet_daemon/application.py](pet_daemon/application.py)
+  [daemon/pet_daemon/text/user_text.py](daemon/pet_daemon/text/user_text.py) extracts bounded user prose for sentiment scoring.
+- **Application flow:** [daemon/pet_daemon/daemon.py](daemon/pet_daemon/daemon.py) owns sockets,
+  process startup, shutdown, and wiring. [daemon/pet_daemon/application.py](daemon/pet_daemon/application.py)
   coordinates observation ingestion, collection targets, model tasks, and delivery outcomes.
-  [pet_daemon/sessions/coordinator.py](pet_daemon/sessions/coordinator.py) coordinates accepted hooks,
+  [daemon/pet_daemon/sessions/coordinator.py](daemon/pet_daemon/sessions/coordinator.py) coordinates accepted hooks,
   activity reactions, and commentary triggers.
-  [pet_daemon/attention.py](pet_daemon/attention.py) owns request timing, subject selection,
-  fairness, and consideration history. [pet_daemon/delivery.py](pet_daemon/delivery.py)
+  [daemon/pet_daemon/attention/selection.py](daemon/pet_daemon/attention/selection.py) owns request timing, subject selection,
+  fairness, and consideration history. [daemon/pet_daemon/interaction/delivery.py](daemon/pet_daemon/interaction/delivery.py)
   owns message IDs, renderer acknowledgment, and bounded retries.
-- **Activity and animation:** [pet_daemon/sessions/tracking.py](pet_daemon/sessions/tracking.py)
-  tracks turns, tool calls, and runtime presence. [pet_daemon/sessions/processes.py](pet_daemon/sessions/processes.py)
+- **Activity and animation:** [daemon/pet_daemon/sessions/tracking.py](daemon/pet_daemon/sessions/tracking.py)
+  tracks turns, tool calls, and runtime presence. [daemon/pet_daemon/sessions/processes.py](daemon/pet_daemon/sessions/processes.py)
   verifies process identities and liveness from the libproc reads in
-  [pet_daemon/sessions/process_table.py](pet_daemon/sessions/process_table.py). [pet_daemon/behavior/controller.py](pet_daemon/behavior/controller.py)
+  [daemon/pet_daemon/sessions/process_table.py](daemon/pet_daemon/sessions/process_table.py). [daemon/pet_daemon/behavior/controller.py](daemon/pet_daemon/behavior/controller.py)
   controls movement, gestures, and naps.
-  [pet_daemon/sentiment.py](pet_daemon/sentiment.py) scores user prose with VADER using the
-  [bundled lexicon](pet_daemon/data/README.md). The activity coordinator selects sentiment reactions and cooldowns.
-- **Work and evidence:** [pet_daemon/work/](pet_daemon/work/) defines typed agent sessions,
+  [daemon/pet_daemon/sessions/sentiment.py](daemon/pet_daemon/sessions/sentiment.py) scores user prose with VADER using the
+  [bundled lexicon](daemon/pet_daemon/sessions/data/README.md). The activity coordinator selects sentiment reactions and cooldowns.
+- **Work and evidence:** [daemon/pet_daemon/work/](daemon/pet_daemon/work/) defines typed agent sessions,
   report contexts, checkout facts, and explicit PR, stack, and ticket links.
-  Runtime session transitions supply accepted facts to [pet_daemon/work/ingest.py](pet_daemon/work/ingest.py).
-  [pet_daemon/work/shared_work.py](pet_daemon/work/shared_work.py) joins stored sessions, reports,
+  Runtime session transitions supply accepted facts to [daemon/pet_daemon/work/ingest.py](daemon/pet_daemon/work/ingest.py).
+  [daemon/pet_daemon/work/shared_work.py](daemon/pet_daemon/work/shared_work.py) joins stored sessions, reports,
   and repository observations into shared work stories with distinct session contributions.
   Report references can resolve later without
   using a checkout's later state to reinterpret the report.
-  [pet_daemon/sources/](pet_daemon/sources/) collects hook, Git, and GitHub observations
+  [daemon/pet_daemon/sources/](daemon/pet_daemon/sources/) collects hook, Git, and GitHub observations
   without assigning work to sessions or creating PR tasks.
-  [pet_daemon/sessions/reactions.py](pet_daemon/sessions/reactions.py) tracks reactions to accepted session transitions.
-- **Commentary and storage:** [pet_daemon/commentary/request.py](pet_daemon/commentary/request.py)
+  [daemon/pet_daemon/sessions/reactions.py](daemon/pet_daemon/sessions/reactions.py) tracks reactions to accepted session transitions.
+- **Commentary and storage:** [daemon/pet_daemon/commentary/request.py](daemon/pet_daemon/commentary/request.py)
   builds bounded commentary prompts and captures their supporting facts.
-  [pet_daemon/commentary/cognition.py](pet_daemon/commentary/cognition.py) runs model requests,
+  [daemon/pet_daemon/commentary/cognition.py](daemon/pet_daemon/commentary/cognition.py) runs model requests,
   summaries, and repetition checks against that selection.
-  [pet_daemon/commentary/model.py](pet_daemon/commentary/model.py) adapts Anthropic responses.
-  [pet_daemon/storage/](pet_daemon/storage/) owns SQLite persistence, transactions, and migrations.
+  [daemon/pet_daemon/commentary/model.py](daemon/pet_daemon/commentary/model.py) adapts Anthropic responses.
+  [daemon/pet_daemon/storage/](daemon/pet_daemon/storage/) owns SQLite persistence, transactions, and migrations.
   Session metadata, report context, and request history commit together.
-  Reports retain captured text and provenance. [pet_daemon/work/history.py](pet_daemon/work/history.py)
+  Reports retain captured text and provenance. [daemon/pet_daemon/work/history.py](daemon/pet_daemon/work/history.py)
   supplies report prose and derived references using the provider cleaners in
-  [pet_daemon/harness_text.py](pet_daemon/harness_text.py).
+  [daemon/pet_daemon/text/harness_text.py](daemon/pet_daemon/text/harness_text.py).
   Reports retain their observed references; current checkout state remains separate. Accepted speech,
   message outcomes, and captured-subject consideration commit together.
   Schema changes always drop and recreate local storage. Never add data-preserving
   migrations. Newer schemas are rejected before writes.
-  [Speech repetition checks](pet_daemon/commentary/repetition.py) use Apple's sentence embeddings through PyObjC.
-- **Renderer:** [Sources/PetCore/](Sources/PetCore/) defines events and socket
-  handling. [Sources/PetOverlay/](Sources/PetOverlay/) contains the AppKit app and view.
-- **MCP:** [pet_daemon/mcp.py](pet_daemon/mcp.py) exposes bounded work context,
+  [Speech repetition checks](daemon/pet_daemon/commentary/repetition.py) use Apple's sentence embeddings through PyObjC.
+- **Renderer:** [overlay/Sources/PetCore/](overlay/Sources/PetCore/) defines events and socket
+  handling. [overlay/Sources/PetOverlay/](overlay/Sources/PetOverlay/) contains the AppKit app and view.
+- **MCP:** [daemon/pet_daemon/mcp/server.py](daemon/pet_daemon/mcp/server.py) exposes bounded work context,
   report search, passage reads, and source changes to external agents. Its only writes
-  are attributed workstream marks, which [pet_daemon/workstream_marks.py](pet_daemon/workstream_marks.py)
+  are attributed workstream marks, which [daemon/pet_daemon/storage/workstream_marks.py](daemon/pet_daemon/storage/workstream_marks.py)
   stores as append-only events beside captured evidence.
   [bin/pet-mcp](bin/pet-mcp) starts the stdio server against local stored evidence.
-  [pet_daemon/mcp_http.py](pet_daemon/mcp_http.py) supplies authenticated loopback
+  [daemon/pet_daemon/mcp/http.py](daemon/pet_daemon/mcp/http.py) supplies authenticated loopback
   HTTP transport and private token files. [scripts/pet-mcp-agent.py](scripts/pet-mcp-agent.py)
   manages its user LaunchAgent.
-- **Notifications:** [pet_daemon/notifications.py](pet_daemon/notifications.py) runs a
+- **Notifications:** [daemon/pet_daemon/notifications.py](daemon/pet_daemon/notifications.py) runs a
   configured command for selected hook events through a durable, bounded outbox.
   See [docs/notifications.md](docs/notifications.md).
-- **Configuration and sprites:** [pet_daemon/config.py](pet_daemon/config.py) and
-  [pet_daemon/behavior/sprites.py](pet_daemon/behavior/sprites.py) load settings and packs.
+- **Configuration and sprites:** [daemon/pet_daemon/config.py](daemon/pet_daemon/config.py) and
+  [daemon/pet_daemon/behavior/sprites.py](daemon/pet_daemon/behavior/sprites.py) load settings and packs.
   [pet.config.example.json](pet.config.example.json) lists settings.
   [scripts/fetch-assets.sh](scripts/fetch-assets.sh) starts asset import.
 
 ## Find verification
 
-[Tests/](Tests/) contains Python unit and runtime checks alongside Swift core,
+[daemon/tests/](daemon/tests/) contains Python unit and runtime checks.
+[overlay/Tests/](overlay/Tests/) contains Swift core,
 overlay, and asset checks. Start with `test_application.py` for a complete provider-to-acceptance example,
 `test_architecture.py` for dependency boundaries, `test_work.py` for report attribution and observed associations,
 `test_connected_work.py` for parent and subagent work across checkout layouts,

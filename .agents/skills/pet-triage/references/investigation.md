@@ -1,6 +1,6 @@
 # Small investigations
 
-Run focused Python from the repository root with `UV_CACHE_DIR=.cache/uv uv run --locked python -`. Reuse saved artifacts for follow-ups. The report template supplies the layout; the investigation script supplies findings and links to evidence.
+Run focused Python from the repository root with `PYTHONPATH=daemon UV_CACHE_DIR=.cache/uv uv run --project daemon --locked python -`. Reuse saved artifacts for follow-ups. The report template supplies the layout; the investigation script supplies findings and links to evidence.
 
 ## Capture once, inspect an index
 
@@ -11,7 +11,7 @@ import json
 from dataclasses import asdict
 
 from pet_daemon.logging import json_default
-from pet_daemon.triage import load_logs, trace_delivery
+from pet_daemon.diagnostics.triage import load_logs, trace_delivery
 
 capture = case_dir / "captured.json"
 if capture.exists():

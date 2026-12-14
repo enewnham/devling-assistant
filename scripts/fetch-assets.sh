@@ -77,4 +77,4 @@ source_dir="$(cd "$source_dir" && pwd)"
 commit="$(git -C "$source_dir" rev-parse HEAD 2>/dev/null || printf 'unknown')"
 
 make -C "$repo_root" importer
-"$repo_root/.build/debug/AssetImporter" "$source_dir" "$output_dir" "$pet" "$commit" "$source_origin"
+"$repo_root/overlay/.build/debug/AssetImporter" "$source_dir" "$output_dir" "$pet" "$commit" "$source_origin"

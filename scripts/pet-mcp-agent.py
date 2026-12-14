@@ -17,7 +17,7 @@ def install(
     write_token_file: Path | None = None,
     allowed_hosts: tuple[str, ...] = (),
 ) -> None:
-    for relative in ("pet.config.json", ".venv/bin/python"):
+    for relative in ("pet.config.json", "daemon/.venv/bin/python"):
         path = ROOT / relative
         if not path.is_file():
             raise SystemExit(

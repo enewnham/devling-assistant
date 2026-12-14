@@ -74,7 +74,7 @@ and a persistent socket delivery ledger are outside this implementation.
 
 ## Automatic integration example
 
-`Tests/test_work_runtime.py` runs a fresh daemon against real temporary Git data and native
+`daemon/tests/test_work_runtime.py` runs a fresh daemon against real temporary Git data and native
 hook datagrams. GitHub CLI and model HTTP responses are simulated at their external boundaries.
 The test does not seed work records or manually attach artifacts.
 

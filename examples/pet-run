@@ -8,8 +8,8 @@ fi
 
 pet_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 pet_notify="$pet_root/bin/pet-notify"
-pet_python="$pet_root/.venv/bin/python"
-export PYTHONPATH="$pet_root${PYTHONPATH:+:$PYTHONPATH}"
+pet_python="$pet_root/daemon/.venv/bin/python"
+export PYTHONPATH="$pet_root/daemon${PYTHONPATH:+:$PYTHONPATH}"
 pet_session="$("$pet_python" -c 'import uuid; print(uuid.uuid4())')"
 export PET_OWNER_PID="$$"
 PET_OWNER_STARTED="$("$pet_python" - "$$" <<'PY_OWNER'

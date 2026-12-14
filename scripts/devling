@@ -6,4 +6,5 @@ cd "$pet_root"
 set -a
 source .env
 set +a
-exec "$pet_root/.venv/bin/python" -m pet_daemon
+export PYTHONPATH="$PWD/daemon"
+exec "$pet_root/daemon/.venv/bin/python" -m pet_daemon

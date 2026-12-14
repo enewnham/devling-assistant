@@ -1,2 +1,3 @@
 #!/bin/bash
-exec .venv/bin/python -m pet_daemon.mcp "$@"
+export PYTHONPATH="$PWD/daemon"
+exec daemon/.venv/bin/python -m pet_daemon.mcp "$@"

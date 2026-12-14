@@ -20,8 +20,8 @@ def install(domain: str, service: str, plist: Path) -> None:
     for relative in (
         ".env",
         "pet.config.json",
-        ".venv/bin/python",
-        ".build/pet-overlay",
+        "daemon/.venv/bin/python",
+        "overlay/.build/pet-overlay",
     ):
         path = ROOT / relative
         if not path.is_file():

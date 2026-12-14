@@ -8,5 +8,5 @@ fi
 if [[ -z "$UV_PYTHON_INSTALL_DIR" ]]; then
   export UV_PYTHON_INSTALL_DIR="$pet_root/.cache/uv/python"
 fi
-export PYTHONPATH="$pet_root:$PYTHONPATH"
-exec uv run --project "$pet_root" python -m pet_daemon.demo "$@"
+export PYTHONPATH="$pet_root/daemon:$PYTHONPATH"
+exec uv run --project "$pet_root/daemon" python -m pet_daemon.diagnostics.demo "$@"

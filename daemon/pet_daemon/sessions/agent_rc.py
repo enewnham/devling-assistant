@@ -1,0 +1,61 @@
+"""Read the local conversation binding once, when the daemon accepts a hook."""
+
+import os
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+from ..identity import LocalSession
+from ..logging import get_logger
+from ..runtime import HookEvent
+
+log = get_logger("pet-daemon")
+
+
+def sessions_path() -> Path:
+    if override := os.environ.get("AGENT_RC_SESSIONS_DB"):
+        return Path(override)
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    return state / "agent-rc/sessions.db"
+
+
+def capture(hook: HookEvent, path: Path) -> LocalSession | None:
+    if not hook.zmx_session or hook.parent or not path.is_file():
+        return None
+    try:
+        with closing(
+            sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.05)
+        ) as db:
+            rows = db.execute(
+                """SELECT id,zmx_id FROM sessions
+                   WHERE harness=? AND harness_thread_id=? AND zmx_name=? AND status!='ended'
+                   AND zmx_id IS NOT NULL""",
+                (hook.source, hook.session, hook.zmx_session),
+            ).fetchall()
+            if len(rows) != 1:
+                return None
+            session_id, instance = rows[0]
+            work = assignment(db, path.with_name("links.db"), session_id)
+            return LocalSession(session_id=session_id, zmx_id=instance, **work)
+    except sqlite3.Error as error:
+        log.warning("agent_rc.unavailable", error=type(error).__name__)
+        return None
+
+
+def assignment(
+    db: sqlite3.Connection, path: Path, session_id: str
+) -> dict[str, str | None]:
+    if not path.is_file():
+        return {}
+    db.execute("ATTACH DATABASE ? AS links", (path.as_uri() + "?mode=ro",))
+    if not db.execute(
+        "SELECT 1 FROM links.sqlite_master WHERE name='assignments'"
+    ).fetchone():
+        return {}
+    row = db.execute(
+        "SELECT work_id,ticket,pr,branch FROM links.assignments WHERE session_id=?",
+        (session_id,),
+    ).fetchone()
+    if not row:
+        return {}
+    return dict(zip(("work_id", "ticket", "pr", "branch"), row, strict=True))

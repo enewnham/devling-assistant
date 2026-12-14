@@ -11,5 +11,5 @@ while [ -L "$pet_entry" ]; do
   esac
 done
 pet_root="$(cd -- "$(dirname -- "$pet_entry")/.." && pwd)"
-export PYTHONPATH="$pet_root${PYTHONPATH:+:$PYTHONPATH}"
-exec "$pet_root/.venv/bin/python" -m pet_daemon.cli.hook "$@"
+export PYTHONPATH="$pet_root/daemon${PYTHONPATH:+:$PYTHONPATH}"
+exec "$pet_root/daemon/.venv/bin/python" -m pet_daemon.cli.hook "$@"
