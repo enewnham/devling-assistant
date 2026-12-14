@@ -40,9 +40,7 @@ def test_install_serves_authenticated_http_without_shell_or_environment_secrets(
     checkout = tmp_path / "pet checkout"
     assert payload["Label"] == "dev.devling.mcp"
     assert payload["ProgramArguments"] == [
-        str(checkout / ".venv/bin/python"),
-        "-m",
-        "pet_daemon.mcp",
+        str(checkout / "scripts/devling-mcp"),
         "--http",
         "--host",
         "127.0.0.1",

@@ -27,9 +27,7 @@ def install(
     logs.mkdir(parents=True, exist_ok=True)
     plist.parent.mkdir(parents=True, exist_ok=True)
     arguments = [
-        str(ROOT / ".venv/bin/python"),
-        "-m",
-        "pet_daemon.mcp",
+        str(ROOT / "scripts/devling-mcp"),
         "--http",
         "--host",
         "127.0.0.1",
