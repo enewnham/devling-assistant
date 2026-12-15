@@ -1,13 +1,16 @@
 import asyncio
 import base64
 import json
+import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
+import httpx2 as httpx
 import pytest
-from anthropic import AsyncAnthropic
+from anthropic import AsyncAnthropic, AuthenticationError
 from pydantic import BaseModel, ValidationError
 
 from pet_daemon.commentary.cognition import Cognition
@@ -232,6 +235,33 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
         await self.finish_naming()
         assert self.payloads[1]["name"] == "fix sockets"
 
+    async def test_timeout_retries_the_same_request_without_another_hook(self) -> None:
+        self.record(self.hook)
+        self.model.error = TimeoutError()
+
+        async def recover(delay: float) -> None:
+            self.model.error = None
+
+        with patch("pet_daemon.sessions.naming.asyncio.sleep", recover):
+            self.naming.ingest(self.hook)
+            await self.finish_naming()
+        first, second = self.model.calls
+        assert first == second
+        assert self.payloads[0]["name"] == "fix sockets"
+
+    async def test_exhausted_callback_does_not_mark_the_session_named(self) -> None:
+        self.record(self.hook)
+        self.callback_success = False
+        with patch("pet_daemon.sessions.naming.asyncio.sleep"):
+            self.naming.ingest(self.hook)
+            await self.finish_naming()
+        assert self.payloads == [self.payloads[0]] * 3
+        assert not self.memory.has_session_name(self.hook.subject)
+        self.callback_success = True
+        self.naming.ingest(self.hook)
+        await self.finish_naming()
+        assert self.memory.has_session_name(self.hook.subject)
+
     async def test_prompt_is_bounded_and_redacted(self) -> None:
         secret = "sk-abcdefghijklmnop"
         self.hook.goal = secret + " " + "x" * 5000
@@ -273,7 +303,7 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
         await self.finish_naming()
         assert {payload["harness"] for payload in self.payloads} == {"codex", "claude"}
 
-    async def test_daemon_wiring_preserves_name_across_restart(self) -> None:
+    def daemon_config(self) -> Config:
         (self.root / "pixel.png").write_bytes(
             base64.b64decode(
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
@@ -290,11 +320,63 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
                 }
             )
         )
-        config = Config(
+        return Config(
             pet_dir=self.root,
+            daemon_socket=str(self.root / "daemon.sock"),
             memory_file=self.root / "daemon.sqlite3",
             naming=NamingConfig(command=("callback",)),
         )
+
+    async def test_restart_resumes_unnamed_live_sessions_after_model_failure(
+        self,
+    ) -> None:
+        path = self.root / "sessions.db"
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript("""
+                CREATE TABLE sessions(harness,harness_thread_id,zmx_name,zmx_id,status,canonical_name);
+                INSERT INTO sessions VALUES
+                  ('codex','thread','terminal','1','idle',NULL),
+                  ('codex','other','other','2','working','Chosen'),
+                  ('codex','ended','closed','3','ended',NULL);
+            """)
+        config = self.daemon_config()
+        async with AsyncAnthropic(api_key="test") as client:
+            daemon = Daemon(config, client)
+            try:
+                assert daemon.naming is not None
+                daemon.naming.client = self.model
+                daemon.naming.runner = self.run_callback
+                request = httpx.Request("POST", "https://example.com")
+                self.model.error = AuthenticationError(
+                    "Unauthorized",
+                    response=httpx.Response(401, request=request),
+                    body=None,
+                )
+                daemon.receive(json.dumps(self.hook.packet()).encode())
+                await asyncio.gather(*tuple(daemon.naming.tasks.values()))
+                assert self.payloads[0]["error"] == "AuthenticationError"
+                assert len(self.model.calls) == 1
+            finally:
+                await daemon.close()
+            self.model.error = None
+            daemon = Daemon(config, client)
+            try:
+                assert daemon.naming is not None
+                daemon.naming.client = self.model
+                daemon.naming.runner = self.run_callback
+                with patch(
+                    "pet_daemon.daemon.agent_rc.sessions_path", return_value=path
+                ):
+                    await daemon.start()
+                assert list(daemon.naming.tasks) == [self.hook.subject]
+                await asyncio.gather(*tuple(daemon.naming.tasks.values()))
+                assert self.payloads[1]["name"] == "fix sockets"
+                assert self.payloads[1]["zmx_session"] == "terminal"
+            finally:
+                await daemon.close()
+
+    async def test_daemon_wiring_preserves_name_across_restart(self) -> None:
+        config = self.daemon_config()
         async with AsyncAnthropic(api_key="test") as client:
             for _ in range(2):
                 daemon = Daemon(config, client)

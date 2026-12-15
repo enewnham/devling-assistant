@@ -212,6 +212,10 @@ class Daemon:
         self.sender.setblocking(False)
         if self.notifications is not None:
             self.notifications.schedule()
+        if self.naming is not None:
+            path = agent_rc.sessions_path()
+            for session, terminal in agent_rc.unnamed_sessions(path):
+                self.naming.schedule(session, terminal)
         self.loop_task = asyncio.create_task(self.loop())
         log.debug(
             "daemon.started",

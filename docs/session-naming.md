@@ -20,8 +20,9 @@ runs before generation. The model receives no separate directory or branch.
 
 Aim for a few plain words that fit a phone slot, such as **Hold monitors**.
 If the first answer contains an identifier or path, Devling gives that feedback
-to the model once. It accepts the second answer unconditionally. A model error
-leaves the first intent available for the next request.
+to the model once. It accepts the second answer unconditionally. Devling retries a timeout,
+connection error, rate limit or server error once after one second. Authentication
+errors require a working key and a daemon restart.
 
 Each proposal replaces the stored name for that harness and thread.
 The callback receives a JSON object on stdin with a stable proposal ID.
@@ -48,7 +49,10 @@ the session. The callback never assigns a PR.
 A generation failure supplies the exception class in `error` and omits `name`.
 The receiver records the failure and leaves the displayed name alone.
 
-Devling saves the proposal before delivery. A failed callback gets two retries
+A failed callback gets two retries
 with the same bytes after one and two seconds. The command uses the same fixed
 system PATH and process timeout as [notifications](notifications.md).
-A daemon restart cancels in-flight work. Removing the naming block disables naming.
+Devling records a name only after the callback succeeds. If generation or delivery
+fails, the next user request can trigger naming from the original intent.
+At startup, Devling also retries live, unnamed agent-rc sessions with a stored
+first intent and no recorded name. Removing the naming block disables naming.

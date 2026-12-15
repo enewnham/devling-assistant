@@ -8,7 +8,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 from urllib.parse import unquote
 
-from anthropic import APIError
+from anthropic import APIConnectionError, APIError, InternalServerError, RateLimitError
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..domain import ArtifactKind, ModelPurpose
@@ -157,10 +157,12 @@ class SessionNaming:
     def ingest(self, hook: HookEvent) -> None:
         if hook.event != "intent" or hook.parent or not hook.zmx_session:
             return
-        session = hook.subject
+        self.schedule(hook.subject, hook.zmx_session)
+
+    def schedule(self, session: SessionIdentity, zmx_session: str) -> None:
         if session in self.tasks or self.memory.has_session_name(session):
             return
-        task = asyncio.create_task(self.name(session, hook.zmx_session))
+        task = asyncio.create_task(self.name(session, zmx_session))
         self.tasks[session] = task
         task.add_done_callback(lambda _: self.tasks.pop(session))
 
@@ -170,9 +172,22 @@ class SessionNaming:
             [{"type": "text", "text": NAMING_PROMPT}],
             response=SessionName,
         )
-        result = await self.client.complete(
-            request, ModelPurpose.NAME, response_type=SessionName
-        )
+        for attempt in range(2):
+            try:
+                result = await self.client.complete(
+                    request, ModelPurpose.NAME, response_type=SessionName
+                )
+                break
+            except (
+                TimeoutError,
+                APIConnectionError,
+                InternalServerError,
+                RateLimitError,
+            ) as error:
+                if attempt:
+                    raise
+                log.warning("naming.retry", error=type(error).__name__)
+                await asyncio.sleep(1)
         return SessionName.model_validate(result).name
 
     async def name(self, session: SessionIdentity, zmx_session: str) -> None:
@@ -202,15 +217,19 @@ class SessionNaming:
                 name = await self.propose(task.prompt(name, issue))
         except (APIError, TimeoutError, ValueError) as error:
             log.warning(
-                "naming.failed", harness=session.source, error=type(error).__name__
+                "naming.failed",
+                harness=session.source,
+                session=session.native_id,
+                error=type(error).__name__,
             )
             callback["error"] = type(error).__name__
-        else:
-            callback["name"] = name
+            await self.deliver(json.dumps(callback).encode(), session)
+            return
+        callback["name"] = name
+        if await self.deliver(json.dumps(callback).encode(), session):
             self.memory.save_session_name(session, name)
-        await self.deliver(json.dumps(callback).encode(), session)
 
-    async def deliver(self, payload: bytes, session: SessionIdentity) -> None:
+    async def deliver(self, payload: bytes, session: SessionIdentity) -> bool:
         for attempt in range(3):
             if attempt:
                 await asyncio.sleep(attempt)
@@ -228,7 +247,8 @@ class SessionNaming:
                 success=success,
             )
             if success:
-                return
+                return True
+        return False
 
     async def close(self) -> None:
         tasks = tuple(self.tasks.values())

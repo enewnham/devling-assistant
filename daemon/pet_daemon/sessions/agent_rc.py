@@ -1,11 +1,12 @@
-"""Read the local conversation binding once, when the daemon accepts a hook."""
+"""Read local conversation bindings from agent-rc."""
 
 import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from ..identity import LocalSession
+from ..domain import SessionSource
+from ..identity import LocalSession, SessionIdentity
 from ..logging import get_logger
 from ..runtime import HookEvent
 
@@ -17,6 +18,28 @@ def sessions_path() -> Path:
         return Path(override)
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
     return state / "agent-rc/sessions.db"
+
+
+def unnamed_sessions(path: Path) -> list[tuple[SessionIdentity, str]]:
+    if not path.is_file():
+        return []
+    try:
+        with closing(
+            sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.05)
+        ) as db:
+            rows = db.execute(
+                """SELECT harness,harness_thread_id,zmx_name FROM sessions
+                   WHERE status!='ended' AND canonical_name IS NULL
+                   AND harness_thread_id IS NOT NULL AND zmx_name IS NOT NULL
+                   AND zmx_id IS NOT NULL"""
+            ).fetchall()
+    except sqlite3.Error as error:
+        log.warning("agent_rc.unavailable", error=type(error).__name__)
+        return []
+    return [
+        (SessionIdentity(source=SessionSource(source), native_id=thread), terminal)
+        for source, thread, terminal in rows
+    ]
 
 
 def capture(hook: HookEvent, path: Path) -> LocalSession | None:
