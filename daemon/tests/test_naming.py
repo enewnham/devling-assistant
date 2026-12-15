@@ -136,11 +136,11 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
         assert payload["harness"] == "codex"
         assert payload["thread_id"] == payload["session"] == "thread"
         assert payload["zmx_session"] == "terminal"
-        assert payload["pr"] == 7
+        assert "pr" not in payload
         assert payload["proposal_id"]
 
     async def test_names_the_specific_child_and_pr_from_first_intent(self) -> None:
-        self.hook.goal = "Review https://linear.app/team/issue/WM-701/hold-monitors"
+        self.hook.goal = "Review https://linear.app/team/issue/WM-701/hold-monitors (see web PR 16617)"
         self.record(self.hook)
         self.hook.goal = "Another prompt"
         self.record(self.hook)
@@ -166,6 +166,7 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
         assert facts["pr_subject"] == "Hold monitors for deals"
         assert facts["ticket_subject"] == "hold monitors"
         assert self.payloads[0]["ticket"] == "WM-701"
+        assert "pr" not in self.payloads[0]
 
     async def test_one_correction_then_accept_even_if_the_second_contains_an_id(
         self,

@@ -36,7 +36,6 @@ The callback receives a JSON object on stdin with a stable proposal ID.
   "zmx_session": "terminal-session",
   "cwd": "/path/to/checkout",
   "ticket": "WM-701",
-  "pr": 20746,
   "first": "wm 701",
   "feedback": "an identifier",
   "name": "Hold monitors"
@@ -44,7 +43,8 @@ The callback receives a JSON object on stdin with a stable proposal ID.
 ```
 
 The optional `first` and `feedback` fields describe a second request.
-The `ticket` and `pr` fields supply separate badges and can be null.
+The nullable `ticket` field supplies the ticket badge. PR subjects help name
+the session. The callback never assigns a PR.
 A generation failure supplies the exception class in `error` and omits `name`.
 The receiver records the failure and leaves the displayed name alone.
 

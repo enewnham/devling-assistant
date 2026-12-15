@@ -76,7 +76,6 @@ class Task:
     intent: str
     ticket: str | None
     ticket_subject: str | None
-    pr: int | None
     pr_subject: str | None
 
     def prompt(self, previous: str = "", issue: Feedback | None = None) -> str:
@@ -114,10 +113,6 @@ def observed_pr(memory: Memory, context: ReportContext) -> PullRequest | None:
 def task_from_report(report: SessionReport, pr: PullRequest | None) -> Task:
     intent = report_prose(report)[:4000]
     context = report.context
-    number = PR_NUMBER.search(intent) or PR_NUMBER.search(context.pull_request)
-    pr_number = int(number[1]) if number else None
-    if pr and pr.number != pr_number:
-        pr = None
     related = pr.related_links if pr else ()
     links = (*context.references, *related)
     tickets = [item for item in links if item.kind == ArtifactKind.TICKET]
@@ -137,7 +132,6 @@ def task_from_report(report: SessionReport, pr: PullRequest | None) -> Task:
         intent,
         key,
         subject,
-        pr_number,
         pr.title if pr else None,
     )
 
@@ -200,7 +194,6 @@ class SessionNaming:
             "zmx_session": zmx_session,
             "cwd": report.context.checkout,
             "ticket": task.ticket,
-            "pr": task.pr,
         }
         try:
             name = await self.propose(task.prompt())
