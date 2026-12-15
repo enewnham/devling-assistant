@@ -305,6 +305,22 @@ class Memory:
             is not None
         )
 
+    def mark_naming_pending(self, session: SessionIdentity) -> None:
+        with self.transaction():
+            self.db.execute(
+                "INSERT OR IGNORE INTO session_names(source,session,name) VALUES (?,?,NULL)",
+                session_values(session),
+            )
+
+    def is_naming_pending(self, session: SessionIdentity) -> bool:
+        return (
+            self.db.execute(
+                "SELECT 1 FROM session_names WHERE source=? AND session=? AND name IS NULL",
+                session_values(session),
+            ).fetchone()
+            is not None
+        )
+
     def save_session_name(self, session: SessionIdentity, name: str) -> None:
         with self.transaction():
             self.db.execute(

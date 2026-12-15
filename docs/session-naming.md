@@ -20,7 +20,7 @@ runs before generation. The model receives no separate directory or branch.
 
 Aim for a few plain words that fit a phone slot, such as **Hold monitors**.
 If the first answer contains an identifier or path, Devling gives that feedback
-to the model once. It accepts the second answer unconditionally. Devling retries a timeout,
+to the model once. A second identifier or path fails the attempt. Devling retries a timeout,
 connection error, rate limit or server error once after one second. Authentication
 errors require a working key and a daemon restart.
 
@@ -54,5 +54,9 @@ with the same bytes after one and two seconds. The command uses the same fixed
 system PATH and process timeout as [notifications](notifications.md).
 Devling records a name only after the callback succeeds. If generation or delivery
 fails, the next user request can trigger naming from the original intent.
-At startup, Devling also retries live, unnamed agent-rc sessions with a stored
-first intent and no recorded name. Removing the naming block disables naming.
+At startup, Devling retries missing live titles and unfinished attempts from
+the stored first intent. A title supplied at launch stays visible until a
+proposal succeeds. If only the workstream group still shows `Naming…`, Devling
+sends `group_only: true` with the conversation identifiers. Agent-rc uses the
+current title for the pending group without editing the session or its badges.
+Removing the naming block disables naming.

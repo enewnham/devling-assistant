@@ -3,6 +3,7 @@
 import os
 import sqlite3
 from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..domain import SessionSource
@@ -20,7 +21,15 @@ def sessions_path() -> Path:
     return state / "agent-rc/sessions.db"
 
 
-def unnamed_sessions(path: Path) -> list[tuple[SessionIdentity, str]]:
+@dataclass(frozen=True)
+class LiveSession:
+    session: SessionIdentity
+    terminal: str
+    has_title: bool
+    needs_group: bool
+
+
+def live_sessions(path: Path) -> list[LiveSession]:
     if not path.is_file():
         return []
     try:
@@ -28,8 +37,8 @@ def unnamed_sessions(path: Path) -> list[tuple[SessionIdentity, str]]:
             sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.05)
         ) as db:
             rows = db.execute(
-                """SELECT harness,harness_thread_id,zmx_name FROM sessions
-                   WHERE status!='ended' AND canonical_name IS NULL
+                """SELECT harness,harness_thread_id,zmx_name,canonical_name,group_name
+                   FROM sessions WHERE status!='ended'
                    AND harness_thread_id IS NOT NULL AND zmx_name IS NOT NULL
                    AND zmx_id IS NOT NULL"""
             ).fetchall()
@@ -37,8 +46,13 @@ def unnamed_sessions(path: Path) -> list[tuple[SessionIdentity, str]]:
         log.warning("agent_rc.unavailable", error=type(error).__name__)
         return []
     return [
-        (SessionIdentity(source=SessionSource(source), native_id=thread), terminal)
-        for source, thread, terminal in rows
+        LiveSession(
+            SessionIdentity(source=SessionSource(source), native_id=thread),
+            terminal,
+            bool(title) and title != "Naming…",
+            group == "Naming…",
+        )
+        for source, thread, terminal, title, group in rows
     ]
 
 

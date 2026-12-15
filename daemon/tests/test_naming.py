@@ -171,7 +171,7 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
         assert self.payloads[0]["ticket"] == "WM-701"
         assert "pr" not in self.payloads[0]
 
-    async def test_one_correction_then_accept_even_if_the_second_contains_an_id(
+    async def test_rejects_identifiers_even_after_one_correction(
         self,
     ) -> None:
         for first, issue in (
@@ -193,7 +193,8 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
             assert issue in facts["feedback"]
             assert facts["previous_name"] == first
             assert self.payloads[-1]["first"] == first
-            assert self.payloads[-1]["name"] == "WM-701 Hold monitors"
+            assert self.payloads[-1]["error"] == "ValueError"
+            assert "name" not in self.payloads[-1]
 
     async def test_later_proposals_replace_names_and_allow_duplicates(self) -> None:
         self.record(self.hook)
@@ -333,11 +334,13 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
         path = self.root / "sessions.db"
         with closing(sqlite3.connect(path)) as db:
             db.executescript("""
-                CREATE TABLE sessions(harness,harness_thread_id,zmx_name,zmx_id,status,canonical_name);
+                CREATE TABLE sessions(harness,harness_thread_id,zmx_name,zmx_id,status,canonical_name,group_name);
                 INSERT INTO sessions VALUES
-                  ('codex','thread','terminal','1','idle',NULL),
-                  ('codex','other','other','2','working','Chosen'),
-                  ('codex','ended','closed','3','ended',NULL);
+                  ('codex','thread','terminal','1','idle','Initial title','Ready'),
+                  ('codex','missing','missing','5','idle',NULL,NULL),
+                  ('codex','other','other','2','working','Chosen','Ready'),
+                  ('codex','group','pending','4','idle','Chosen','Naming…'),
+                  ('codex','ended','closed','3','ended',NULL,'Naming…');
             """)
         config = self.daemon_config()
         async with AsyncAnthropic(api_key="test") as client:
@@ -351,6 +354,13 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
                     "Unauthorized",
                     response=httpx.Response(401, request=request),
                     body=None,
+                )
+                missing = self.hook.model_copy(
+                    update={"session": "missing", "zmx_session": None}
+                )
+                daemon.receive(json.dumps(missing.packet()).encode())
+                daemon.application.memory.save_session_name(
+                    missing.subject, "Old title"
                 )
                 daemon.receive(json.dumps(self.hook.packet()).encode())
                 await asyncio.gather(*tuple(daemon.naming.tasks.values()))
@@ -368,10 +378,14 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
                     "pet_daemon.daemon.agent_rc.sessions_path", return_value=path
                 ):
                     await daemon.start()
-                assert list(daemon.naming.tasks) == [self.hook.subject]
+                assert len(daemon.naming.tasks) == 3
                 await asyncio.gather(*tuple(daemon.naming.tasks.values()))
-                assert self.payloads[1]["name"] == "fix sockets"
-                assert self.payloads[1]["zmx_session"] == "terminal"
+                results = {item["zmx_session"]: item for item in self.payloads[1:]}
+                assert results["terminal"]["name"] == "fix sockets"
+                assert results["pending"]["group_only"] is True
+                assert "name" not in results["pending"]
+                assert results["missing"]["name"] == "fix sockets"
+                assert len(self.model.calls) == 3
             finally:
                 await daemon.close()
 

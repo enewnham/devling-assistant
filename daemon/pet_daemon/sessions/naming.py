@@ -20,6 +20,7 @@ from ..storage import Memory
 from ..work.history import report_prose
 from ..work.models import ReportContext, SessionReport
 from ..work.observations import PullRequest
+from .agent_rc import LiveSession
 
 if TYPE_CHECKING:
     from ..commentary.contracts import RequestFactory
@@ -157,12 +158,23 @@ class SessionNaming:
     def ingest(self, hook: HookEvent) -> None:
         if hook.event != "intent" or hook.parent or not hook.zmx_session:
             return
-        self.schedule(hook.subject, hook.zmx_session)
+        if not self.memory.has_session_name(hook.subject):
+            self.schedule(hook.subject, hook.zmx_session)
 
-    def schedule(self, session: SessionIdentity, zmx_session: str) -> None:
-        if session in self.tasks or self.memory.has_session_name(session):
+    def resume(self, live: LiveSession) -> None:
+        if not live.has_title or self.memory.is_naming_pending(live.session):
+            self.schedule(live.session, live.terminal)
+        elif live.needs_group:
+            self.schedule(live.session, live.terminal, group_only=True)
+
+    def schedule(
+        self, session: SessionIdentity, zmx_session: str, *, group_only: bool = False
+    ) -> None:
+        if session in self.tasks:
             return
-        task = asyncio.create_task(self.name(session, zmx_session))
+        task = asyncio.create_task(
+            self.name(session, zmx_session, group_only=group_only)
+        )
         self.tasks[session] = task
         task.add_done_callback(lambda _: self.tasks.pop(session))
 
@@ -188,9 +200,26 @@ class SessionNaming:
                     raise
                 log.warning("naming.retry", error=type(error).__name__)
                 await asyncio.sleep(1)
-        return SessionName.model_validate(result).name
+        name = SessionName.model_validate(result).name.strip()
+        if not name or name == "Naming…":
+            raise ValueError("Missing name")
+        return name
 
-    async def name(self, session: SessionIdentity, zmx_session: str) -> None:
+    async def name(
+        self, session: SessionIdentity, zmx_session: str, *, group_only: bool = False
+    ) -> None:
+        callback: dict[str, object] = {
+            "proposal_id": uuid.uuid4().hex,
+            "prompt_version": PROMPT_VERSION,
+            "harness": session.source,
+            "session": session.native_id,
+            "thread_id": session.native_id,
+            "zmx_session": zmx_session,
+        }
+        if group_only:
+            callback["group_only"] = True
+            await self.deliver(json.dumps(callback).encode(), session)
+            return
         report = self.memory.first_intent(session)
         if not report:
             log.warning(
@@ -199,22 +228,16 @@ class SessionNaming:
                 session=session.native_id,
             )
             return
+        self.memory.mark_naming_pending(session)
         task = task_from_report(report, observed_pr(self.memory, report.context))
-        callback: dict[str, object] = {
-            "proposal_id": uuid.uuid4().hex,
-            "prompt_version": PROMPT_VERSION,
-            "harness": session.source,
-            "session": session.native_id,
-            "thread_id": session.native_id,
-            "zmx_session": zmx_session,
-            "cwd": report.context.checkout,
-            "ticket": task.ticket,
-        }
+        callback.update(cwd=report.context.checkout, ticket=task.ticket)
         try:
             name = await self.propose(task.prompt())
             if issue := feedback(name):
                 callback.update(first=name, feedback=issue)
                 name = await self.propose(task.prompt(name, issue))
+                if feedback(name):
+                    raise ValueError("Invalid corrected name")
         except (APIError, TimeoutError, ValueError) as error:
             log.warning(
                 "naming.failed",
