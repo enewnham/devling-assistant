@@ -20,7 +20,7 @@ from .attention.occasion import (
 from .attention.selection import Attention, AttentionSelection
 from .behavior.controller import Behavior
 from .behavior.mood import IdlePhase, Mood, MoodCue, MoodState
-from .commentary import Cognition, SpeechConditions
+from .commentary import Cognition, SpeechConditions, check_in
 from .commentary.cognition import CannotRespond, CommentaryResult
 from .commentary.usage import UsageTokens, collect_usage
 from .config import Config
@@ -566,6 +566,7 @@ class Application:
         return max(self.config.speech_ttl, 3 + len(speech.split()) / 2)
 
     def preempt(self) -> None:
+        self.clicked = False
         self.delivery.cancel_pending()
         self.revision += 1
         if self.task:
@@ -586,7 +587,11 @@ class Application:
         if self.task and self.reason == SpeechReason.CLICK and not self.task.done():
             return
         self.preempt()
-        self.interactions.begin(more=more)
+        active = check_in.participants(self.sessions.activity())
+        self.interactions.begin(
+            more=more,
+            text=check_in.greeting(active) if active and not more else "One moment…",
+        )
         self.clicked = True
         log.debug("speech.requested", reason="click")
 
@@ -1069,7 +1074,16 @@ class Application:
             sleeping=self.behavior.is_sleeping,
             convergence=runtime.convergence,
         )
-        check_in = tuple(
+        if self.clicked and not self.interactions.is_more and self.manual is None:
+            active = check_in.participants(runtime)
+            if active:
+                self.clicked = False
+                self.reason = SpeechReason.CLICK
+                self.task = asyncio.create_task(
+                    self.interactions.show_check_in(active, self.sessions.activity)
+                )
+                return
+        due = tuple(
             key
             for key in self.sessions.check_in_due(self.config.idle_message_seconds)
             if not self.sessions.by_id[key].parent
@@ -1077,7 +1091,7 @@ class Application:
         )
         request = self.attention.request(
             snapshot,
-            check_in=check_in,
+            check_in=due,
             manual=self.manual,
             clicked=self.clicked,
             care=self.behavior.care_remark,

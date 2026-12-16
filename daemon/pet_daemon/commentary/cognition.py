@@ -17,7 +17,7 @@ from ..storage import Memory
 from ..text.prose import work_prose
 from ..types import JSONObject
 from ..work.narrative import SelectedMemory, WorkNarrative, semantic_revision
-from . import care, conversation, reaction, story
+from . import care, check_in, conversation, reaction, story
 from .context import SupportedText
 from .contracts import ActionOffer, ModelRequest
 from .conversation import Exchange
@@ -144,6 +144,21 @@ class Cognition:
                 corrections_left=corrections_left - 1,
                 attempt=attempt + 1,
             )
+
+    async def generate_check_in(self, active: tuple[check_in.Participant, ...]) -> str:
+        facts = check_in.observations(
+            active, self.memory, self.config.prompt_target_bytes
+        )
+        instructions = render("system/check_in.jinja", persona=self.config.persona)
+        request = self.request(
+            {"greeting": check_in.greeting(active), "threads": facts},
+            [{"type": "text", "text": instructions}],
+            response=check_in.Response,
+        )
+        draft = await self.client.complete(
+            request, SpeechReason.CLICK, response_type=check_in.Response
+        )
+        return check_in.Response.model_validate(draft).speak
 
     async def update_work_narrative(
         self,

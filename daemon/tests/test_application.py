@@ -3133,6 +3133,96 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
         text = self.prompts.text(request)
         self.assertNotIn("<button_choices>", text)
 
+    async def test_live_click_covers_parallel_work_without_history_search(self) -> None:
+        self.provider.publish(
+            HookEvent(
+                capture_at=self.now,
+                source=SessionSource.CLAUDE,
+                session="second",
+                event=HookEventKind.INTENT,
+                goal="Fix deal sorting",
+            )
+        )
+        with patch.object(self.memory, "connected_work", side_effect=AssertionError):
+            self.app.click()
+            first = self.interaction_snapshot()
+            self.assertIn("2 things", str(first["text"]))
+            self.app.tick()
+            await require(self.app.task)
+        self.assertEqual(len(self.model.requests), 1)
+        self.assertFalse(self.model.story_requests)
+        request = self.model.requests[0][0]
+        content = request["messages"][0]["content"]
+        self.assertIn("Improve quoted-field parsing", content)
+        self.assertIn("Fix deal sorting", content)
+        final = self.interaction_snapshot()
+        self.assertEqual(final["id"], first["id"])
+        self.assertEqual(final["text"], self.model.text)
+
+    async def test_live_click_uses_named_topic_for_the_initial_request(self) -> None:
+        self.memory.save_session_name(
+            SessionIdentity(source=SessionSource.CODEX, native_id="parser"),
+            "Quoted fields",
+        )
+        self.app.click()
+        self.app.tick()
+        await require(self.app.task)
+        payload = self.model.requests[0][0]["messages"][0]["content"]
+        self.assertIn("Quoted fields", payload)
+        self.assertNotIn("Improve quoted-field parsing", payload)
+
+    async def test_live_click_groups_helper_and_respects_dismissal(self) -> None:
+        self.app.ingest(
+            HookEvent(
+                source=SessionSource.CODEX,
+                session="helper",
+                parent="parser",
+                event=HookEventKind.SUBAGENT_START,
+                capture_at=self.now,
+            )
+        )
+        self.app.click()
+        first = self.interaction_snapshot()
+        self.app.tick()
+        await require(self.app.task)
+        request = self.model.requests[0][0]
+        data = json.loads(request["messages"][0]["content"])
+        self.assertEqual(len(data["threads"]), 1)
+        self.assertEqual(len(data["threads"][0]["participants"]), 2)
+        self.assertNotIn("2 things", str(first["text"]))
+        self.app.click()
+        pending = self.interaction_snapshot()
+        self.app.receive_renderer(
+            {
+                "event": "interaction_dismissed",
+                "interaction_id": pending["id"],
+                "revision": pending["revision"],
+            }
+        )
+        self.app.tick()
+        self.assertFalse(self.app.clicked)
+        self.assertFalse(self.app.interactions.is_interacting)
+        self.assertEqual(len(self.model.requests), 1)
+
+    async def test_live_click_keeps_local_reply_after_timeout(self) -> None:
+        self.app.click()
+        first = self.interaction_snapshot()
+        with patch.object(
+            self.app.cognition, "generate_check_in", side_effect=TimeoutError
+        ):
+            self.app.tick()
+            await require(self.app.task)
+        final = self.interaction_snapshot()
+        self.assertEqual(final["text"], first["text"])
+        self.assertEqual(final["mode"], "thread")
+
+    async def test_live_click_discards_outdated_response(self) -> None:
+        self.model.before_response = lambda _: self.complete_turn()
+        self.app.click()
+        self.app.tick()
+        await require(self.app.task)
+        self.assertIn("quiet", str(self.interaction_snapshot()["text"]))
+
     async def test_click_during_active_work_opens_a_conversation(self) -> None:
         self.report("The parser preserves escaped delimiters.")
         self.model.response = self.interaction_model_response

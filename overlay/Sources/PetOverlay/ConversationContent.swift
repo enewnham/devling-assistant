@@ -68,7 +68,7 @@ final class ConversationContent: NSVisualEffectView {
 
     private func appendState(_ conversation: Conversation) {
         if conversation.mode == .loading && conversation.text.isEmpty {
-            appendText("Let me see where we left things.", to: body, size: 14)
+            appendText("One moment…", to: body, size: 14)
         }
         if conversation.mode == .empty && conversation.text.isEmpty {
             appendText("Nothing else to share just yet.", to: body, size: 14)

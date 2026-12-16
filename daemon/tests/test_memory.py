@@ -53,6 +53,21 @@ class MemoryTests(unittest.TestCase):
         self.memory = Memory(self.path, "fixture", clock=lambda: self.now, max_events=3)
         self.sessions = Sessions(lambda: self.now)
 
+    def test_failed_commit_releases_outer_transaction(self) -> None:
+        reader = sqlite3.connect(self.path)
+        self.addCleanup(reader.close)
+        reader.execute("BEGIN")
+        reader.execute("SELECT * FROM speech").fetchall()
+        self.memory.db.execute("PRAGMA busy_timeout=0")
+        with self.assertRaisesRegex(sqlite3.OperationalError, "locked"):
+            self.memory.record_speech("Lost", SpeechReason.CLICK)
+        self.assertFalse(self.memory.db.in_transaction)
+        reader.rollback()
+        self.memory.record_speech("Saved", SpeechReason.CLICK)
+        self.assertEqual(
+            reader.execute("SELECT text FROM speech").fetchall(), [("Saved",)]
+        )
+
     def tearDown(self) -> None:
         self.memory.close()
         self.temporary.cleanup()

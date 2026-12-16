@@ -780,6 +780,19 @@ class Memory:
                 result.append(ProjectRecord.model_validate(dict(row)))
         return result
 
+    def check_in_topic(self, session: SessionIdentity) -> str:
+        row = self.db.execute(
+            """SELECT name, request_count, json_extract(recent_requests, '$[#-1]') AS latest
+            FROM contexts LEFT JOIN session_names USING (source,session)
+            WHERE pet=? AND source=? AND session=?""",
+            (self.pet, *session_values(session)),
+        ).fetchone()
+        if not row:
+            return ""
+        if row["name"] and row["request_count"] == 1:
+            return row["name"]
+        return row["latest"] or row["name"] or ""
+
     def context(self, session: SessionIdentity) -> ContextRecord | None:
         row = self.db.execute(
             "SELECT first_prompt AS initial_request,session_context AS summary,recent_requests,request_count,first_summary_attempted,initial_report FROM contexts WHERE pet=? AND source=? AND session=?",

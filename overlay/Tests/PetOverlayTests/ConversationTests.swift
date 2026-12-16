@@ -188,6 +188,14 @@ struct ConversationOverlayTests {
         }
     }
 
+    @Test func loadingWithNoTextKeepsTheMomentNeutral() throws {
+        try withFixture { controller, _ in
+            try controller.receive(event(mode: "loading", itemCount: 0, text: ""))
+            let labels = descendants(controller.content).compactMap { ($0 as? NSTextField)?.stringValue }
+            #expect(labels.contains("One moment…"))
+        }
+    }
+
     @Test(arguments: ["loading", "empty", "thread", "context", "rounds"])
     func modesExposeNativeReadableContent(mode: String) throws {
         try withFixture { controller, _ in
@@ -223,14 +231,15 @@ struct ConversationOverlayTests {
 
     private func event(mode: String, revision: Int = 1, error: String? = nil,
                        long: Bool = false, deliveryID: String? = nil, headline: String? = nil,
-                       detail: String? = nil, footerActions: [[String: String]] = [], itemCount: Int = 1) throws -> PetEvent {
+                       detail: String? = nil, footerActions: [[String: String]] = [], itemCount: Int = 1,
+                       text: String = "A little company.") throws -> PetEvent {
         let items = (0..<(long ? 12 : itemCount)).map { index in
             ["id": "work-\(index)", "title": "A small improvement", "text": "Ready to review 🐱",
              "context": detail ?? "The build passed. There is enough context to take the next step.",
              "actions": [["id": index == 0 ? "open" : "open-\(index)", "label": "Open work", "kind": "navigate"]]] as [String: Any]
         }
         var snapshot: [String: Any] = ["id": Self.identifier, "revision": revision, "mode": mode,
-                                       "persistent": true, "ttl": 15, "text": "A little company.",
+                                       "persistent": true, "ttl": 15, "text": text,
                                        "items": items, "actions": footerActions]
         if let error = error { snapshot["error"] = error }
         if let headline = headline { snapshot["headline"] = headline }

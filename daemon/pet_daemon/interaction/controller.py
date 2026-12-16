@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from ..attention.selection import Attention, AttentionSelection, SelectedWorkState
-from ..commentary import Cognition, CommentaryResult
+from ..commentary import Cognition, CommentaryResult, check_in
 from ..commentary.contracts import ActionOffer
 from ..commentary.conversation import ActionChoice, Exchange
 from ..commentary.request import SpeechConditions, commentary_facts
@@ -15,7 +15,7 @@ from ..config import Config
 from ..domain import DeliveryStatus, SpeechReason, SpeechSituation
 from ..identity import SessionIdentity
 from ..logging import get_logger
-from ..runtime import OverlayPacket, PetContext
+from ..runtime import OverlayPacket, PetContext, SessionActivity
 from ..storage import Memory
 from ..types import JSONObject
 from ..work.history import report_source_key
@@ -202,7 +202,7 @@ class Interactions:
             )
         return tuple(offers.values())
 
-    def begin(self, *, more: bool = False) -> None:
+    def begin(self, *, more: bool = False, text: str = "One moment…") -> None:
         if not more:
             self.seen.clear()
         self.is_more = more
@@ -210,7 +210,36 @@ class Interactions:
         self.points = ()
         self.selected = None
         self.mode = "loading"
-        self.emit({"conversation": self._snapshot("Let me see where we left things.")})
+        self.emit({"conversation": self._snapshot(text)})
+
+    async def show_check_in(
+        self,
+        active: tuple[check_in.Participant, ...],
+        activity: Callable[[], SessionActivity],
+    ) -> None:
+        token = self.identifier
+        try:
+            async with asyncio.timeout(self.config.request_timeout):
+                text = await self.cognition.generate_check_in(active)
+        except Exception:
+            log.exception("interaction.check_in_failed")
+            text = ""
+        if token != self.identifier:
+            return
+        current = check_in.participants(activity())
+        if current != active or not text:
+            text = check_in.greeting(current)
+        self.mode = "thread"
+        self.headline = "On my watch"
+        self.delivery.submit(
+            SpeechMessage(
+                text=text,
+                ttl=self.config.speech_ttl,
+                reason=SpeechReason.CLICK,
+                selection_id=token,
+                conversation=self._snapshot(text),
+            )
+        )
 
     def choose(
         self, snapshot: PetContext, selection: AttentionSelection

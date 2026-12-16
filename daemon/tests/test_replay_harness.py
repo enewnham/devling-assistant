@@ -8,7 +8,6 @@ from unittest.mock import patch
 import pytest
 
 from pet_daemon.commentary.context import CommentaryContext, CurrentObservation
-from pet_daemon.commentary.observations import event_text
 from pet_daemon.diagnostics.replay import FixtureModel, ReplayClock
 from pet_daemon.diagnostics.replay import ReplayHarness as ApplicationReplayHarness
 from pet_daemon.domain import (
@@ -368,17 +367,15 @@ def test_wait_kind_controls_scheduled_and_clicked_commentary(
             replay.receive({"kind": "renderer", "event": "click"})
             await replay.advance(0)
             assert replay.model.calls[-1]["purpose"] == "click"
-            payload = replay.speech_context(replay.model.calls[-1]["request"])
-            clicked_event = (
-                "The developer clicked you for a conversation about the supplied work."
-                if waiting_kind == WaitingKind.PERMISSION_CHECK
-                else moment_event
+            payload = json.loads(
+                replay.model.calls[-1]["request"]["messages"][0]["content"]
             )
-            assert event_text(require_moment(payload).event) == clicked_event
+            participant = payload["threads"][0]["participants"][0]
+            assert ("needs_input" in participant) == (
+                waiting_kind != WaitingKind.PERMISSION_CHECK
+            )
             if waiting_kind == WaitingKind.QUESTION:
-                progress = require_moment(payload).progress
-                assert progress is not None
-                assert progress.text == "Which parser should I check?"
+                assert participant["needs_input"] == "Which parser should I check?"
             conversation = next(
                 packet["conversation"]
                 for packet in reversed(replay.packets)

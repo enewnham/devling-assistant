@@ -45,6 +45,8 @@ PNG = base64.b64decode(
 
 def request_reason(body: ModelRequest) -> str:
     content = body["messages"][0]["content"]
+    if content.startswith("{") and "threads" in json.loads(content):
+        return "click"
     if content.startswith("{") and "care" in json.loads(content):
         return "care"
     if content.startswith("{") and {"fact", "agent_report"}.intersection(
@@ -1644,7 +1646,8 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.event("intent", goal="Inspect checks")
         await asyncio.wait_for(self.entered.wait(), 10)
         self.send({"kind": "renderer", "event": "click"})
-        await self.wait_for(lambda: len(self.story_requests) == 2)
+        await self.wait_for(lambda: len(self.requests) == 1)
+        self.assertEqual(len(self.story_requests), 1)
         self.release.set()
         speech = await self.packet(lambda packet: "text" in packet)
         self.assertEqual(speech["text"], self.speech)
