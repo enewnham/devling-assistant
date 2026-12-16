@@ -1,5 +1,6 @@
 import asyncio
 import json
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -38,6 +39,57 @@ class NotificationTests(unittest.IsolatedAsyncioTestCase):
 
     def count(self) -> int:
         return self.queue.db.execute("SELECT count(*) FROM outbox").fetchone()[0]
+
+    def test_setup_error_closes_outbox(self) -> None:
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        with (
+            patch("sqlite3.connect", return_value=db),
+            patch("os.chmod", side_effect=PermissionError),
+            self.assertRaises(PermissionError),
+        ):
+            Notifications(self.config, self.path / "failed.sqlite3")
+        with self.assertRaises(sqlite3.ProgrammingError):
+            db.execute("SELECT 1")
+
+    def fail_outbox_write(self, operation: str, hook: HookEvent) -> None:
+        self.queue.db.execute(
+            f"CREATE TEMP TRIGGER fail BEFORE {operation} ON outbox "
+            "BEGIN SELECT RAISE(ABORT, 'write failed'); END"
+        )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "write failed"):
+            self.queue.ingest(hook)
+        self.queue.db.execute("DROP TRIGGER fail")
+
+    def test_failed_permission_insert_allows_retry(self) -> None:
+        hook = self.hook(event="waiting", waiting_kind="permission", call="check")
+        self.fail_outbox_write("INSERT", hook)
+        self.queue.ingest(hook)
+        self.queue.ingest(hook)
+        self.assertEqual(self.count(), 1)
+
+    async def test_failed_permission_upgrade_allows_retry(self) -> None:
+        self.queue.ingest(
+            self.hook(event="waiting", waiting_kind="permission_check", call="check")
+        )
+        hook = self.hook(event="waiting", waiting_kind="permission", call="check")
+        self.fail_outbox_write("UPDATE", hook)
+        self.queue.ingest(hook)
+        self.now += 5
+        await self.queue.deliver()
+        payload = json.loads(self.output.read_text())
+        self.assertEqual(
+            payload["permission_confirmation"], "explicit_permission_prompt"
+        )
+
+    def test_failed_permission_removal_allows_retry(self) -> None:
+        self.queue.ingest(
+            self.hook(event="waiting", waiting_kind="permission", call="check")
+        )
+        hook = self.hook(event="tool_done", call="check")
+        self.fail_outbox_write("DELETE", hook)
+        self.queue.ingest(hook)
+        self.assertEqual(self.count(), 0)
 
     async def test_delivers_redacted_event_with_session_metadata(self) -> None:
         self.queue.ingest(

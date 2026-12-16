@@ -4,12 +4,14 @@ import json
 import os
 import random
 import socket
+import sqlite3
 import tempfile
 import time
 import unittest
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Unpack
+from unittest.mock import patch
 
 import httpx2 as httpx
 from anthropic import AsyncAnthropic
@@ -2865,6 +2867,66 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         payload = json.loads(output.read_text())
         self.assertEqual(payload["workstream_marks"]["status"], "blocked")
         self.assertEqual(payload["cwd"], str(Path(self.temp.name).resolve()))
+
+    def test_socket_permission_failure_removes_bound_path(self) -> None:
+        path = Path(self.temp.name) / "permissions.sock"
+        with (
+            patch("os.chmod", side_effect=PermissionError),
+            self.assertRaises(PermissionError),
+        ):
+            bind_socket(str(path))
+        self.assertFalse(path.exists())
+
+    def test_socket_failure_preserves_replacement(self) -> None:
+        path = Path(self.temp.name) / "replacement.sock"
+
+        def replace(*args: object) -> None:
+            path.unlink()
+            path.write_text("replacement")
+            raise PermissionError
+
+        with patch("os.chmod", side_effect=replace), self.assertRaises(PermissionError):
+            bind_socket(str(path))
+        self.assertEqual(path.read_text(), "replacement")
+
+    async def test_shutdown_failure_still_closes_sockets_and_memory(self) -> None:
+        await self.daemon.close()
+        with patch(
+            "pet_daemon.daemon.Application.close",
+            side_effect=RuntimeError("cleanup failed"),
+        ):
+            daemon = Daemon(self.config, self.client)
+            await daemon.start()
+            sender = require(daemon.sender)
+            with self.assertRaisesRegex(RuntimeError, "cleanup failed"):
+                await daemon.close()
+        self.assertEqual(sender.fileno(), -1)
+        self.assertFalse(Path(self.config.daemon_socket).exists())
+        with self.assertRaises(sqlite3.ProgrammingError):
+            daemon.application.memory.db.execute("SELECT 1")
+
+    async def test_endpoint_failure_releases_socket_and_memory(self) -> None:
+        await self.daemon.close()
+        daemon = Daemon(self.config, self.client)
+        loop = asyncio.get_running_loop()
+        with (
+            patch.object(
+                loop, "create_datagram_endpoint", side_effect=OSError("endpoint failed")
+            ),
+            self.assertRaisesRegex(OSError, "endpoint failed"),
+        ):
+            await daemon.start()
+        self.assertFalse(Path(self.config.daemon_socket).exists())
+        with self.assertRaises(sqlite3.ProgrammingError):
+            daemon.application.memory.db.execute("SELECT 1")
+
+    async def test_missing_renderer_closes_memory(self) -> None:
+        self.config.overlay_binary = Path(self.temp.name) / "missing"
+        daemon = Daemon(self.config, self.client)
+        with self.assertRaisesRegex(ValueError, "Build the renderer"):
+            await daemon.run()
+        with self.assertRaises(sqlite3.ProgrammingError):
+            daemon.application.memory.db.execute("SELECT 1")
 
     async def test_live_listener_is_preserved_and_owned_socket_cleans_up(self) -> None:
         path = self.config.daemon_socket

@@ -2,7 +2,7 @@ import json
 import sqlite3
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, ExitStack
 from pathlib import Path
 from typing import Literal
 
@@ -130,19 +130,18 @@ class Memory:
         self.path = path
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.db = sqlite3.connect(path)
-        self.db.row_factory = sqlite3.Row
-        try:
+        with ExitStack() as cleanup:
+            cleanup.callback(self.db.close)
+            self.db.row_factory = sqlite3.Row
             migrate(self.db)
-        except BaseException:
-            self.db.close()
-            raise
-        path.chmod(0o600)
-        self._work_repository = SQLiteWorkRepository(self.db, pet)
-        self.work = WorkIngestion(
-            self._work_repository,
-            clock,
-        )
-        self.prune()
+            path.chmod(0o600)
+            self._work_repository = SQLiteWorkRepository(self.db, pet)
+            self.work = WorkIngestion(
+                self._work_repository,
+                clock,
+            )
+            self.prune()
+            cleanup.pop_all()
 
     def session_aliases(self) -> dict[SessionIdentity, SessionIdentity]:
         return self._work_repository.aliases()

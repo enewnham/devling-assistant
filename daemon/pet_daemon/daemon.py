@@ -8,6 +8,7 @@ import socket
 import stat
 import time
 from collections.abc import Callable, Mapping
+from contextlib import AsyncExitStack, ExitStack
 from typing import Never, cast
 
 from anthropic import AsyncAnthropic
@@ -62,16 +63,17 @@ def bind_socket(path: str) -> tuple[socket.socket, tuple[int, int]]:
                 raise ValueError(f"A daemon is already listening at {path}")
         os.unlink(path)
     receiver = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-    try:
+    with ExitStack() as cleanup:
+        cleanup.callback(receiver.close)
         receiver.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, SOCKET_BUFFER_BYTES)
         receiver.setblocking(False)
         receiver.bind(path)
+        metadata = os.lstat(path)
+        identity = metadata.st_dev, metadata.st_ino
+        cleanup.callback(unlink_owned, path, identity)
         os.chmod(path, 0o600)
-        identity = os.lstat(path)
-        return receiver, (identity.st_dev, identity.st_ino)
-    except BaseException:
-        receiver.close()
-        raise
+        cleanup.pop_all()
+        return receiver, identity
 
 
 def unlink_owned(path: str, identity: tuple[int, int]) -> None:
@@ -105,17 +107,6 @@ class Daemon:
         rng: RandomSource | None = None,
         wall_clock: Callable[[], float] = time.time,
     ) -> None:
-        self.notifications = (
-            Notifications(
-                config.notify,
-                config.memory_file.with_name("pet-notify.sqlite3"),
-                wall_clock,
-                mark_lookup=self.notification_marks,
-                permission_pending=self.is_permission_pending,
-            )
-            if config.notify is not None
-            else None
-        )
         self.config = config
         self.clock = clock
         self.wall_clock = wall_clock
@@ -141,73 +132,98 @@ class Daemon:
             config.memory_max_events,
             speech_history_seconds=config.speech_history_seconds,
         )
-        cognition = Cognition(
-            AnthropicModelClient(client), config, memory=memory, clock=wall_clock
-        )
-        self.naming = (
-            SessionNaming(
-                config.naming,
-                memory,
-                cognition.client,
-                cognition.request,
+        with ExitStack() as cleanup:
+            cleanup.callback(memory.close)
+            cognition = Cognition(
+                AnthropicModelClient(client), config, memory=memory, clock=wall_clock
             )
-            if config.naming is not None
-            else None
-        )
-        repositories = RepositoryTracker(
-            self.repository_observed,
-            local_interval=config.repository_refresh_seconds,
-            github_interval=config.github_refresh_seconds,
-            checkpoints=memory.load_repositories(),
-            targets=memory.collection_targets(),
-        )
-        self.application = Application(
-            config,
-            sessions=sessions,
-            reactions=reactions,
-            attention=attention,
-            behavior=behavior,
-            cognition=cognition,
-            providers=(repositories,),
-            processes=processes,
-            memory=memory,
-            emit=self.emit,
-            clock=clock,
-            rng=self.rng,
-            checkout_target=lambda path, refresh: repositories.track_checkout(
-                path, refresh=refresh
-            ),
-            reconcile_work=lambda: repositories.reconcile_targets(
-                memory.collection_targets()
-            ),
-        )
-        self.session_publisher = SessionPublisher(
-            config.memory_file, self.pack.pet, clock, wall_clock
-        )
-        self.wakeup = asyncio.Event()
-        self.transport: asyncio.DatagramTransport | None = None
-        self.identity: tuple[int, int] | None = None
-        self.sender: socket.socket | None = None
-        self.child: asyncio.subprocess.Process | None = None
-        self.loop_task: asyncio.Task[None] | None = None
-        self.stopping = asyncio.Event()
+            self.naming = (
+                SessionNaming(
+                    config.naming,
+                    memory,
+                    cognition.client,
+                    cognition.request,
+                )
+                if config.naming is not None
+                else None
+            )
+            repositories = RepositoryTracker(
+                self.repository_observed,
+                local_interval=config.repository_refresh_seconds,
+                github_interval=config.github_refresh_seconds,
+                checkpoints=memory.load_repositories(),
+                targets=memory.collection_targets(),
+            )
+            self.application = Application(
+                config,
+                sessions=sessions,
+                reactions=reactions,
+                attention=attention,
+                behavior=behavior,
+                cognition=cognition,
+                providers=(repositories,),
+                processes=processes,
+                memory=memory,
+                emit=self.emit,
+                clock=clock,
+                rng=self.rng,
+                checkout_target=lambda path, refresh: repositories.track_checkout(
+                    path, refresh=refresh
+                ),
+                reconcile_work=lambda: repositories.reconcile_targets(
+                    memory.collection_targets()
+                ),
+            )
+            self.session_publisher = SessionPublisher(
+                config.memory_file, self.pack.pet, clock, wall_clock
+            )
+            self.wakeup = asyncio.Event()
+            self.sender: socket.socket | None = None
+            self.child: asyncio.subprocess.Process | None = None
+            self.loop_task: asyncio.Task[None] | None = None
+            self.stopping = asyncio.Event()
+            self.notifications = (
+                Notifications(
+                    config.notify,
+                    config.memory_file.with_name("pet-notify.sqlite3"),
+                    wall_clock,
+                    mark_lookup=self.notification_marks,
+                    permission_pending=self.is_permission_pending,
+                )
+                if config.notify is not None
+                else None
+            )
+            self._cleanup = AsyncExitStack()
+            self._cleanup.callback(memory.close)
+            cleanup.pop_all()
+        self._cleanup.callback(self.session_publisher.close)
+        self._cleanup.push_async_callback(self.application.close)
+        if self.naming is not None:
+            self._cleanup.push_async_callback(self.naming.close)
+        if self.notifications is not None:
+            self._cleanup.push_async_callback(self.notifications.close)
 
     async def start(self) -> None:
-        receiver, identity = bind_socket(self.config.daemon_socket)
-        self.identity = identity
         try:
-            (
-                self.transport,
-                _,
-            ) = await asyncio.get_running_loop().create_datagram_endpoint(
+            await self._start()
+        except BaseException:
+            await self.close()
+            raise
+
+    async def _start(self) -> None:
+        receiver, identity = bind_socket(self.config.daemon_socket)
+        self._cleanup.callback(unlink_owned, self.config.daemon_socket, identity)
+        try:
+            transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
                 lambda: Receiver(self), sock=receiver
             )
         except BaseException:
             receiver.close()
-            unlink_owned(self.config.daemon_socket, identity)
-            self.identity = None
             raise
+        self._cleanup.push_async_callback(asyncio.sleep, 0)
+        self._cleanup.callback(transport.close)
         self.sender = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self._cleanup.callback(self.sender.close)
         self.sender.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 131072)
         self.sender.setblocking(False)
         if self.notifications is not None:
@@ -217,6 +233,7 @@ class Daemon:
             for live in agent_rc.live_sessions(path):
                 self.naming.resume(live)
         self.loop_task = asyncio.create_task(self.loop())
+        self._cleanup.push_async_callback(self._stop_loop, self.loop_task)
         log.debug(
             "daemon.started",
             detail="payload",
@@ -340,21 +357,11 @@ class Daemon:
         except OSError as error:
             log.exception("mcp.sessions_publish_failed", error=str(error))
 
-    async def close(self) -> None:
-        log.info(
-            "daemon.stopping",
-            snapshot=self.application.sessions.activity().model_dump(),
-            sessions=len(self.application.sessions.by_id),
-        )
-        if self.loop_task:
-            self.loop_task.cancel()
-        if self.notifications is not None:
-            await self.notifications.close()
-        if self.naming is not None:
-            await self.naming.close()
-        await self.application.close()
-        if self.loop_task:
-            await asyncio.gather(self.loop_task, return_exceptions=True)
+    async def _stop_loop(self, task: asyncio.Task[None]) -> None:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    async def _stop_renderer(self) -> None:
         if self.child and self.child.returncode is None:
             self.child.terminate()
             try:
@@ -362,19 +369,26 @@ class Daemon:
             except TimeoutError:
                 self.child.kill()
                 await self.child.wait()
-        if self.transport:
-            self.transport.close()
-            await asyncio.sleep(0)
-        if self.sender:
-            self.sender.close()
+
+    async def close(self) -> None:
+        try:
+            log.info(
+                "daemon.stopping",
+                snapshot=self.application.sessions.activity().model_dump(),
+                sessions=len(self.application.sessions.by_id),
+            )
+        finally:
             self.sender = None
-        if self.identity:
-            unlink_owned(self.config.daemon_socket, self.identity)
-            self.identity = None
-        self.session_publisher.close()
-        self.application.memory.close()
+            await self._cleanup.aclose()
 
     async def run(self) -> None:
+        with ExitStack() as signals:
+            try:
+                await self._run(signals)
+            finally:
+                await self.close()
+
+    async def _run(self, signals: ExitStack) -> None:
         if not self.config.overlay_binary.is_file() or not os.access(
             self.config.overlay_binary, os.X_OK
         ):
@@ -384,9 +398,11 @@ class Daemon:
         loop = asyncio.get_running_loop()
         for number in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(number, self.stopping.set)
+            signals.callback(loop.remove_signal_handler, number)
         child_wait = stop_wait = None
         try:
-            await self.start()
+            self._cleanup.push_async_callback(self._stop_renderer)
+            await self._start()
             self.child = await asyncio.create_subprocess_exec(
                 str(self.config.overlay_binary),
                 "--assets",
@@ -411,7 +427,6 @@ class Daemon:
             if child_wait in finished and child_wait.result() != 0:
                 raise RuntimeError(f"Renderer exited with status {child_wait.result()}")
         finally:
-            await self.close()
             for task in (child_wait, stop_wait):
                 if task and not task.done():
                     task.cancel()
@@ -419,5 +434,3 @@ class Daemon:
                 *(task for task in (child_wait, stop_wait) if task),
                 return_exceptions=True,
             )
-            for number in (signal.SIGINT, signal.SIGTERM):
-                loop.remove_signal_handler(number)

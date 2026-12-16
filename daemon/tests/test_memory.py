@@ -53,6 +53,18 @@ class MemoryTests(unittest.TestCase):
         self.memory = Memory(self.path, "fixture", clock=lambda: self.now, max_events=3)
         self.sessions = Sessions(lambda: self.now)
 
+    def test_initial_prune_failure_closes_memory(self) -> None:
+        db = sqlite3.connect(self.path)
+        self.addCleanup(db.close)
+        with (
+            patch("sqlite3.connect", return_value=db),
+            patch.object(Memory, "prune", side_effect=sqlite3.OperationalError),
+            self.assertRaises(sqlite3.OperationalError),
+        ):
+            Memory(self.path, "fixture")
+        with self.assertRaises(sqlite3.ProgrammingError):
+            db.execute("SELECT 1")
+
     def test_failed_commit_releases_outer_transaction(self) -> None:
         reader = sqlite3.connect(self.path)
         self.addCleanup(reader.close)

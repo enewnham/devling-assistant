@@ -243,20 +243,22 @@ class Notifications:
         self.permissions: dict[str, PermissionRequest] = {}
         path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path)
-        version = self.db.execute("PRAGMA user_version").fetchone()[0]
-        if version > 1:
-            self.db.close()
-            raise ValueError("Notification database schema is newer than supported")
-        os.chmod(path, 0o600)
-        self.db.executescript("""
-            PRAGMA user_version = 1;
-            CREATE TABLE IF NOT EXISTS outbox (
-                id TEXT PRIMARY KEY, session TEXT, payload TEXT, attempts INTEGER,
-                due REAL, created REAL
-            );
-            CREATE TABLE IF NOT EXISTS context (session TEXT PRIMARY KEY, payload TEXT, seen REAL);
-            CREATE TABLE IF NOT EXISTS debounce (session TEXT PRIMARY KEY, accepted REAL);
-        """)
+        with contextlib.ExitStack() as cleanup:
+            cleanup.callback(self.db.close)
+            version = self.db.execute("PRAGMA user_version").fetchone()[0]
+            if version > 1:
+                raise ValueError("Notification database schema is newer than supported")
+            os.chmod(path, 0o600)
+            self.db.executescript("""
+                PRAGMA user_version = 1;
+                CREATE TABLE IF NOT EXISTS outbox (
+                    id TEXT PRIMARY KEY, session TEXT, payload TEXT, attempts INTEGER,
+                    due REAL, created REAL
+                );
+                CREATE TABLE IF NOT EXISTS context (session TEXT PRIMARY KEY, payload TEXT, seen REAL);
+                CREATE TABLE IF NOT EXISTS debounce (session TEXT PRIMARY KEY, accepted REAL);
+            """)
+            cleanup.pop_all()
         self.task: asyncio.Task[None] | None = None
         self.timer: asyncio.TimerHandle | None = None
 
@@ -311,7 +313,6 @@ class Notifications:
             )
             payload["_permission_token"] = request.token
             due += self.config.permission_grace_seconds
-            request.queued = True
         with self.db:
             self.db.execute(
                 "DELETE FROM debounce WHERE accepted < ?",
@@ -329,6 +330,8 @@ class Notifications:
                 "DELETE FROM outbox WHERE id IN (SELECT id FROM outbox ORDER BY created DESC, rowid DESC LIMIT -1 OFFSET ?)",
                 (self.config.max_events,),
             )
+        if request is not None:
+            request.queued = True
 
     def is_debounced(self, key: str, now: float) -> bool:
         previous = self.db.execute(
@@ -346,15 +349,15 @@ class Notifications:
                     previous.hook.waiting_kind == WaitingKind.PERMISSION_CHECK
                     and hook.waiting_kind == WaitingKind.PERMISSION
                 ):
-                    previous.hook = previous.hook.model_copy(
-                        update={"waiting_kind": WaitingKind.PERMISSION}
-                    )
                     with self.db:
                         self.db.execute(
                             "UPDATE outbox SET payload=json_set(payload,'$._permission_request.waiting_kind',?) "
                             "WHERE session=? AND json_extract(payload,'$._permission_token')=?",
                             (WaitingKind.PERMISSION, session, previous.token),
                         )
+                    previous.hook = previous.hook.model_copy(
+                        update={"waiting_kind": WaitingKind.PERMISSION}
+                    )
                 return
             self.clear_permission(session)
             self.permissions[session] = PermissionRequest(
@@ -369,12 +372,12 @@ class Notifications:
                 self.clear_permission(session)
 
     def clear_permission(self, session: str) -> None:
-        self.permissions.pop(session, None)
         with self.db:
             self.db.execute(
                 "DELETE FROM outbox WHERE session=? AND json_extract(payload,'$.event')='permission_pending'",
                 (session,),
             )
+        self.permissions.pop(session, None)
 
     def is_permission_pending(self, session: str, payload: dict[str, object]) -> bool:
         raw = payload.get("_permission_request")
