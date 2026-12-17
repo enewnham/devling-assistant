@@ -1084,6 +1084,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         await self.wait_for_repository()
         self.repository_pr.update(state="MERGED", mergedAt="2026-10-17T00:00:00Z")
         self.repositories.github_interval = 0
+        self.daemon.wakeup.set()
         await self.wait_for(
             lambda: any(
                 isinstance(item, (BranchObservation, PullRequestObservation))
@@ -1094,6 +1095,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
             timeout=3,
         )
         self.daemon.application.attention.next_observation = self.daemon.clock()
+        self.daemon.wakeup.set()
         await self.wait_for(
             lambda: (
                 self.daemon.application.attention.next_observation > self.daemon.clock()

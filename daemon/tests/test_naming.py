@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx2 as httpx
 import pytest
@@ -43,6 +43,7 @@ from pet_daemon.work.observations import (
     PullRequestObservation,
     SessionObservation,
 )
+from pet_daemon.work.tickets import Ticket, TicketObservation
 from tests.fixtures import require
 
 
@@ -215,9 +216,23 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
                 pr=observed.model_copy(update={"state": PullRequestState.CLOSED}),
             )
         )
+        tracker = AsyncMock()
+        tracker.lookup.return_value = TicketObservation(
+            key="WM-807",
+            ticket=Ticket(
+                key="WM-807",
+                title="Give Copilot whole-deal update",
+                url="https://linear.app/org/issue/WM-807",
+            ),
+            checked_at=1,
+            last_success_at=1,
+        )
+        self.naming.tickets = tracker
         self.naming.ingest(self.hook)
         await self.finish_naming()
         facts = json.loads(self.model.calls[0]["messages"][0]["content"])
+        assert facts["ticket_subject"] == "Give Copilot whole-deal update"
+        tracker.lookup.assert_awaited_once_with("WM-807", force=False)
         assert facts["pr_subjects"] == [
             "feat(ai): offer update_deal to Copilot [WM-807]"
         ]

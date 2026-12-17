@@ -4,7 +4,7 @@ import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING
 from urllib.parse import unquote
@@ -17,10 +17,12 @@ from ..identity import SessionIdentity
 from ..logging import get_logger
 from ..notifications import redact, run_command
 from ..runtime import HookEvent
+from ..sources.tickets import TicketTracker
 from ..storage import Memory
 from ..work.history import report_prose
 from ..work.models import ReportContext, SessionReport
 from ..work.observations import PullRequest
+from ..work.tickets import branch_keys, pr_keys, report_keys
 from .resolver import LiveSession
 
 if TYPE_CHECKING:
@@ -165,16 +167,25 @@ def observed_pr(memory: Memory, context: ReportContext) -> PullRequest | None:
 
 def work_ticket(report: SessionReport) -> str | None:
     """Find the ticket the session's request, assignment or branch names."""
-    local = report.assignment
-    work_id = local.work_id if local else None
-    candidates = (
-        TICKET.search(report_prose(report)),
-        TICKET.fullmatch(local.ticket) if local and local.ticket else None,
-        TICKET.fullmatch(work_id) if work_id else None,
-        TICKET.search(report.context.branch) if report.context.branch else None,
-    )
-    match = next((item for item in candidates if item), None)
-    return match[0].upper() if match else None
+    return next(report_keys(report), None)
+
+
+def session_ticket_keys(memory: Memory, session: SessionIdentity) -> set[str]:
+    intents = memory.ticket_intents(session)
+    keys = {key for intent in intents for key in report_keys(intent)}
+    for intent in intents:
+        if pr := observed_pr(memory, intent.context):
+            keys.update(pr_keys(pr.title))
+    repository = memory.work.repository
+    location = repository.session_location(session)
+    checkout = repository.get_checkout(location, enclosing=True) if location else None
+    if checkout and checkout.local:
+        local = checkout.local
+        keys.update(branch_keys(local.branch))
+        branch = repository.get_branch(local.repository, local.branch)
+        if branch and branch.pr:
+            keys.update(pr_keys(branch.pr.title))
+    return keys
 
 
 def session_pull_requests(
@@ -214,12 +225,12 @@ def task_from_report(
 ) -> Task:
     intent = report_prose(report)[:INTENT_CHARS]
     context = report.context
-    pr = prs[0] if prs else None
     related = [link for item in prs for link in item.related_links]
     links = (*context.references, *related)
     tickets = [item for item in links if item.kind == ArtifactKind.TICKET]
-    ticket = TICKET.search(pr.title) if pr else None
-    key = work_ticket(report) or (ticket[0].upper() if ticket else None)
+    key = work_ticket(report) or next(
+        (key for pr in prs for key in pr_keys(pr.title)), None
+    )
     subject = None
     for item in tickets:
         match = TICKET.search(item.ref)
@@ -244,6 +255,7 @@ class SessionNaming:
         ] = run_command,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        self.tickets: TicketTracker | None = None
         self.config = config
         self.memory = memory
         self.client = client
@@ -380,6 +392,20 @@ class SessionNaming:
         work = narrative.work.text if narrative and narrative.work else None
         is_drift = reason == NamingReason.DRIFT
         task = task_from_report(report, prs, work, current if is_drift else None)
+        if self.tickets and not task.ticket:
+            keys = session_ticket_keys(self.memory, session)
+            if len(keys) == 1:
+                task = replace(task, ticket=next(iter(keys)))
+        if self.tickets and task.ticket:
+            try:
+                async with asyncio.timeout(6):
+                    observation = await self.tickets.lookup(
+                        task.ticket, force=reason == NamingReason.REQUEST
+                    )
+                if observation and observation.ticket and not observation.error:
+                    task = replace(task, ticket_subject=observation.ticket.title)
+            except TimeoutError:
+                log.warning("naming.ticket_timeout", key=task.ticket)
         callback.update(cwd=report.context.checkout, ticket=task.ticket)
         if is_drift:
             callback["replaces"] = current

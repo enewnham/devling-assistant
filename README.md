@@ -73,7 +73,7 @@ examples/pet-run pytest
 ## Optional integrations
 
 - [Session integration](docs/session-contract.md) connects terminal sessions and their work assignments.
-- [Session naming](docs/session-naming.md) gives agent sessions short names.
+- [Session naming](docs/session-naming.md) gives agent sessions short names. Enable [Linear ticket titles](docs/session-naming.md#current-ticket-titles) to name work from its current scope.
 - [Command notifications](docs/notifications.md) run a local command on selected agent events.
 - [MCP](docs/mcp.md) gives other agents access to captured work.
 

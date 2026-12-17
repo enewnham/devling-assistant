@@ -19,22 +19,26 @@ from .behavior.controller import Behavior
 from .behavior.sprites import Pack
 from .commentary import AnthropicModelClient, Cognition
 from .config import Config
-from .domain import WaitingKind
+from .domain import ProcessStatus, WaitingKind
 from .logging import get_logger
 from .mcp.sessions import SessionPublisher
 from .notifications import Notifications
 from .runtime import HookEvent, RandomSource
-from .sessions.naming import RenameRequest, SessionNaming
+from .sessions.naming import RenameRequest, SessionNaming, session_ticket_keys
 from .sessions.processes import ProcessTracker
 from .sessions.reactions import SessionReactions
 from .sessions.resolver import Resolver
 from .sessions.tracking import Sessions
 from .sources import RepositoryTracker
 from .sources.hooks import normalize_hook
+from .sources.linear import Linear
+from .sources.tickets import TicketTracker
 from .storage import Memory
+from .storage.tickets import TicketCache
 from .storage.workstream_marks import MarkStore, thread_id
 from .transport import MAX_DATAGRAM_BYTES, SOCKET_BUFFER_BYTES
 from .work.observations import RepositoryObservation
+from .work.tickets import assignment_keys
 
 log = get_logger("pet-daemon")
 
@@ -159,6 +163,23 @@ class Daemon:
                 checkpoints=memory.load_repositories(),
                 targets=memory.collection_targets(),
             )
+            self.tickets = None
+            if config.tickets:
+                cache = TicketCache(
+                    config.memory_file.with_name(
+                        config.memory_file.name + ".tickets.sqlite3"
+                    )
+                )
+                cleanup.callback(cache.close)
+                self.tickets = TicketTracker(
+                    Linear(config.tickets.key_file),
+                    cache,
+                    self.ticket_targets,
+                    config.tickets.refresh_seconds,
+                    wall_clock,
+                )
+                if self.naming:
+                    self.naming.tickets = self.tickets
             self.application = Application(
                 config,
                 sessions=sessions,
@@ -166,7 +187,9 @@ class Daemon:
                 attention=attention,
                 behavior=behavior,
                 cognition=cognition,
-                providers=(repositories,),
+                providers=(repositories, self.tickets)
+                if self.tickets
+                else (repositories,),
                 processes=processes,
                 memory=memory,
                 emit=self.emit,
@@ -324,6 +347,8 @@ class Daemon:
 
     def ingest_hook(self, hook: HookEvent) -> None:
         self.application.ingest(hook)
+        if self.tickets and hook.event == "intent":
+            self.tickets.invalidate_targets()
         if self.naming:
             self.naming.ingest(hook)
         if self.notifications:
@@ -348,6 +373,23 @@ class Daemon:
                     await self.wakeup.wait()
             except TimeoutError:
                 pass
+
+    async def ticket_targets(self) -> set[str]:
+        keys: set[str] = set()
+        sessions = {
+            identity
+            for identity, status in self.application.sessions.by_id.items()
+            if not status.retired
+            and (status.active or status.presence == ProcessStatus.ALIVE)
+        }
+        if self.resolver:
+            inventory = await self.resolver.ask(operation="list")
+            for live in inventory.sessions:
+                sessions.add(live.subject)
+                keys.update(assignment_keys(live.assignment))
+        for session in sessions:
+            keys.update(session_ticket_keys(self.application.memory, session))
+        return keys
 
     def repository_observed(self, observation: RepositoryObservation) -> None:
         self.application.ingest(observation)

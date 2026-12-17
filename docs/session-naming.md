@@ -84,3 +84,33 @@ At startup, Devling retries missing live titles and unfinished attempts from
 the stored first intent. A title supplied at launch is a placeholder: it stays
 visible until the first proposal replaces it. The [session command](session-contract.md) supplies live conversations for startup recovery.
 Removing the naming block disables naming.
+
+## Current ticket titles
+
+Ticket collection is optional and disabled by default. Add this block to
+`pet.config.json` and restart Devling. Use a private file readable only by you
+containing a `LINEAR_API_KEY=...` assignment. Relative paths start at the config
+directory and `~` expands to your home directory.
+
+```json
+{
+  "tickets": {
+    "provider": "linear",
+    "key_file": "~/.config/workbench/linear.env",
+    "refresh_seconds": 1800
+  }
+}
+```
+
+Devling looks for uppercase keys in user requests, Linear issue links, assigned
+tickets and work IDs, branches and bracketed PR labels. It sends only the key
+as a variable in a Linear issue query for identifier, title, URL and immediate
+parent identifier. It shares requests across live sessions. New keys are due
+immediately. Devling checks live targets every 30 seconds and refreshes each
+ticket every 30 minutes by default. Explicit renames request a fresh lookup.
+
+The private ticket cache beside the memory database stores the last successful
+observation and the result of the latest check. Clearing memory clears this cache.
+Naming waits up to six seconds for a lookup and uses a successful title before
+a pasted link's subject. On failure it uses the available session, PR and link
+evidence. A title edit alone does not trigger renaming or commentary.

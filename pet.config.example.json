@@ -1,4 +1,6 @@
 {
+  "sessions": null,
+  "tickets": null,
   "notify": null,
   "naming": null,
   "pet_dir": "assets/pets/my-pet",

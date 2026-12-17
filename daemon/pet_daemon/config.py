@@ -1,6 +1,6 @@
 from pathlib import Path
 from string import Formatter
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
 from pydantic import (
@@ -140,7 +140,14 @@ class NavigationConfig(BaseModel):
     handlers: NavigationHandlers = Field(default_factory=NavigationHandlers)
 
 
+class TicketConfig(BaseModel, extra="forbid"):
+    provider: Literal["linear"]
+    key_file: Path
+    refresh_seconds: Positive = 1800
+
+
 class Config(BaseModel):
+    tickets: TicketConfig | None = None
     model_config = ConfigDict(extra="forbid")
     pet_dir: Path
     persona: str = DEFAULT_PERSONA
@@ -179,6 +186,10 @@ class Config(BaseModel):
         for name in ("pet_dir", "overlay_binary", "log_file", "memory_file"):
             value = Path(getattr(config, name)).expanduser()
             setattr(config, name, (path.parent / value).resolve())
+        if config.tickets:
+            config.tickets.key_file = (
+                path.parent / config.tickets.key_file.expanduser()
+            ).resolve()
         return config
 
     @field_validator("persona")

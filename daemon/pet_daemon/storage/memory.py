@@ -286,6 +286,16 @@ class Memory:
                 ),
             )
 
+    def ticket_intents(self, session: SessionIdentity) -> tuple[SessionReport, ...]:
+        rows = self.db.execute(
+            "SELECT data FROM work_reports WHERE pet=? AND source=? AND session=? AND kind='intent' ORDER BY id DESC",
+            (self.pet, *session_values(session)),
+        )
+        return tuple(
+            associated_report(SessionReport.model_validate_json(row["data"]))
+            for row in rows
+        )
+
     def first_intent(self, session: SessionIdentity) -> SessionReport | None:
         row = self.db.execute(
             """SELECT data FROM work_reports WHERE pet=? AND source=? AND session=?
