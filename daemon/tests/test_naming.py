@@ -25,6 +25,7 @@ from pet_daemon.domain import (
     PullRequestState,
     SpeechReason,
 )
+from pet_daemon.identity import LocalSession
 from pet_daemon.repository_identity import RemoteRepository
 from pet_daemon.runtime import HookEvent
 from pet_daemon.sessions.naming import (
@@ -42,6 +43,7 @@ from pet_daemon.work.observations import (
     PullRequestObservation,
     SessionObservation,
 )
+from tests.fixtures import require
 
 
 class FakeModel:
@@ -187,6 +189,40 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
         assert facts["ticket_subject"] == "hold monitors"
         assert self.payloads[0]["ticket"] == "WM-701"
         assert "pr" not in self.payloads[0]
+
+    async def test_skill_command_names_the_assigned_ticket_work(self) -> None:
+        self.memory.work.record_session(
+            SessionObservation(
+                session=self.hook.subject,
+                location="/repo",
+                reports=(
+                    IntentEvidence(
+                        session=self.hook.subject,
+                        text="/workbench:pr-shepherd this PR stack, address CI",
+                    ),
+                ),
+                agent_rc=LocalSession(session_id="rc", zmx_id="z", work_id="WM-807"),
+            )
+        )
+        self.observe_pr(8, "feat(ai): offer update_deal to Copilot [WM-807]")
+        self.observe_pr(9, "fix: other work [WM-8070]")
+        closed = self.observe_pr(10, "feat: old layer [WM-807]")
+        observed = require(self.memory.pull_request(closed))
+        self.memory.work.observe(
+            PullRequestObservation(
+                ref=closed,
+                checked_at=2,
+                pr=observed.model_copy(update={"state": PullRequestState.CLOSED}),
+            )
+        )
+        self.naming.ingest(self.hook)
+        await self.finish_naming()
+        facts = json.loads(self.model.calls[0]["messages"][0]["content"])
+        assert facts["pr_subjects"] == [
+            "feat(ai): offer update_deal to Copilot [WM-807]"
+        ]
+        assert self.payloads[0]["ticket"] == "WM-807"
+        assert "skill name" in self.model.calls[0]["system"][0]["text"]
 
     async def test_rejects_identifiers_even_after_one_correction(
         self,

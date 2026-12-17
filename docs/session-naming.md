@@ -15,8 +15,10 @@ Naming is disabled by default. Enable it with a `naming` block in
 Devling names a top-level conversation in zmx on its first recorded intent.
 It sends up to 4,000 characters of that cleaned user prose, the work statement
 from the conversation's latest story, and the available child ticket and PR
-subjects to the configured model. The PR subjects cover every observed PR the
-conversation's requests pointed at, and the rest of each PR's stack. The
+subjects to the configured model. The ticket comes from the request, the
+agent-rc assignment or the branch. The PR subjects cover every observed PR the
+conversation's requests pointed at, the rest of each PR's stack, and the
+ticket's open PRs. The
 notification redactor runs before generation. The model receives no separate
 directory or branch.
 

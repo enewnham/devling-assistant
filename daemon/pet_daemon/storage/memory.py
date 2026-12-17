@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -32,6 +33,7 @@ from ..work.models import IntentEvidence, ProgressEvidence, SessionReport, WorkF
 from ..work.narrative import WorkNarrative
 from ..work.observations import (
     PullRequest,
+    PullRequestObservation,
     RepositoryObservation,
     RepositoryTarget,
     SessionObservation,
@@ -299,6 +301,25 @@ class Memory:
     def pull_request(self, ref: str) -> PullRequest | None:
         observation = self._work_repository.match_pull_request(ref)
         return observation.pr if observation else None
+
+    def open_ticket_pull_requests(self, ticket: str) -> tuple[PullRequest, ...]:
+        rows = self.db.execute(
+            """SELECT data FROM work_pull_requests WHERE pet=?
+            AND (json_extract(data,'$.pr.title') LIKE ?
+            OR json_extract(data,'$.pr.head_branch') LIKE ?) ORDER BY ref""",
+            (self.pet, f"%{ticket}%", f"%{ticket}%"),
+        ).fetchall()
+        names = re.compile(rf"(?i)\b{re.escape(ticket)}\b")
+        prs = (
+            PullRequestObservation.model_validate_json(row["data"]).pr for row in rows
+        )
+        return tuple(
+            pr
+            for pr in prs
+            if pr
+            and pr.is_open
+            and (names.search(pr.title) or names.search(pr.head_branch))
+        )
 
     def session_pull_requests(self, session: SessionIdentity) -> tuple[str, ...]:
         rows = self.db.execute(
