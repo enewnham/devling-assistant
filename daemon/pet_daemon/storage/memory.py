@@ -31,6 +31,7 @@ from ..work.history import (
 from ..work.models import IntentEvidence, ProgressEvidence, SessionReport, WorkFacts
 from ..work.narrative import WorkNarrative
 from ..work.observations import (
+    PullRequest,
     RepositoryObservation,
     RepositoryTarget,
     SessionObservation,
@@ -295,14 +296,41 @@ class Memory:
             else None
         )
 
-    def has_session_name(self, session: SessionIdentity) -> bool:
-        return (
-            self.db.execute(
-                "SELECT 1 FROM session_names WHERE source=? AND session=? AND name IS NOT NULL",
-                session_values(session),
-            ).fetchone()
-            is not None
+    def recent_intents(
+        self, session: SessionIdentity, count: int
+    ) -> tuple[SessionReport, ...]:
+        rows = self.db.execute(
+            """SELECT data FROM work_reports WHERE pet=? AND source=? AND session=?
+            AND kind='intent' ORDER BY id DESC LIMIT ?""",
+            (self.pet, *session_values(session), count),
+        ).fetchall()
+        return tuple(
+            associated_report(SessionReport.model_validate_json(row["data"]))
+            for row in reversed(rows)
         )
+
+    def pull_request(self, ref: str) -> PullRequest | None:
+        observation = self._work_repository.match_pull_request(ref)
+        return observation.pr if observation else None
+
+    def session_pull_requests(self, session: SessionIdentity) -> tuple[str, ...]:
+        rows = self.db.execute(
+            """SELECT json_extract(data,'$.context.pull_request') AS ref
+            FROM work_reports WHERE pet=? AND source=? AND session=? AND ref IS NOT NULL
+            GROUP BY ref ORDER BY min(id)""",
+            (self.pet, *session_values(session)),
+        ).fetchall()
+        return tuple(row["ref"] for row in rows)
+
+    def has_session_name(self, session: SessionIdentity) -> bool:
+        return self.session_name(session) is not None
+
+    def session_name(self, session: SessionIdentity) -> str | None:
+        row = self.db.execute(
+            "SELECT name FROM session_names WHERE source=? AND session=?",
+            session_values(session),
+        ).fetchone()
+        return row["name"] if row else None
 
     def mark_naming_pending(self, session: SessionIdentity) -> None:
         with self.transaction():

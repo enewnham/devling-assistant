@@ -25,7 +25,7 @@ from .mcp.sessions import SessionPublisher
 from .notifications import Notifications
 from .runtime import HookEvent, RandomSource
 from .sessions import agent_rc
-from .sessions.naming import SessionNaming
+from .sessions.naming import RenameRequest, SessionNaming
 from .sessions.processes import ProcessTracker
 from .sessions.reactions import SessionReactions
 from .sessions.tracking import Sessions
@@ -143,6 +143,7 @@ class Daemon:
                     memory,
                     cognition.client,
                     cognition.request,
+                    clock=clock,
                 )
                 if config.naming is not None
                 else None
@@ -290,6 +291,14 @@ class Daemon:
                 if self.notifications is not None:
                     self.notifications.ingest(hook)
                     self.notifications.schedule()
+        elif packet.get("kind") == "rename_session":
+            request = RenameRequest.parse(packet)
+            if request is None or self.naming is None:
+                log.warning(
+                    "naming.request_rejected", configured=self.naming is not None
+                )
+                return
+            self.naming.request_name(request)
         else:
             self.application.receive(packet)
         self.wakeup.set()

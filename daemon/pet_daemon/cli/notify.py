@@ -71,6 +71,13 @@ def main() -> None:
     intent = commands.add_parser("intent", help="record a session's goal")
     intent.add_argument("--session", required=True)
     intent.add_argument("--text", required=True)
+    rename = commands.add_parser(
+        "rename", help="ask automatic naming for a fresh name for one session"
+    )
+    rename.add_argument("--harness", required=True, choices=("claude", "codex", "grok"))
+    rename.add_argument("--session", required=True, help="the harness thread id")
+    rename.add_argument("--zmx", required=True, help="the zmx session name")
+    rename.add_argument("--request-id", required=True)
     speech = commands.add_parser("speak", help="request asynchronous commentary")
     speech.add_argument("--context", required=True)
     speech.add_argument("--ttl", type=bubble_seconds)
@@ -80,6 +87,14 @@ def main() -> None:
         payload = {"kind": "clear_memory"}
     elif args.command == "clear-speech":
         payload = {"kind": "clear_speech"}
+    elif args.command == "rename":
+        payload = {
+            "kind": "rename_session",
+            "harness": args.harness,
+            "session": args.session,
+            "zmx_session": args.zmx,
+            "request_id": args.request_id,
+        }
     elif args.command == "speak":
         payload = {"kind": "speak", "context": args.context}
         if args.ttl is not None:
@@ -119,7 +134,7 @@ def main() -> None:
         if owner:
             payload["owner"] = owner.identity_packet()
     sent = send(payload)
-    if args.command in ("clear-memory", "clear-speech") and not sent:
+    if args.command in ("clear-memory", "clear-speech", "rename") and not sent:
         parser.exit(1, f"pet-notify: could not send {args.command} to the pet daemon\n")
 
 

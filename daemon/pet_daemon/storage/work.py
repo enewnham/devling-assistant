@@ -210,6 +210,12 @@ class SQLiteWorkRepository:
         assert value is None or isinstance(value, PullRequestObservation)
         return value
 
+    def match_pull_request(self, ref: str) -> PullRequestObservation | None:
+        """Find a pull request whatever the case of its owner and repository, as GitHub does."""
+        value = self._observation("work_pull_requests", "ref=? COLLATE NOCASE", (ref,))
+        assert value is None or isinstance(value, PullRequestObservation)
+        return value
+
     def _observation(
         self, table: str, where: str, values: tuple[str | None, ...]
     ) -> RepositoryObservation | None:

@@ -17,12 +17,25 @@ from pet_daemon.commentary.cognition import Cognition
 from pet_daemon.commentary.contracts import ModelRequest
 from pet_daemon.config import Config
 from pet_daemon.daemon import Daemon
-from pet_daemon.domain import ModelPurpose, PullRequestState, SpeechReason
+from pet_daemon.domain import (
+    ArtifactKind,
+    EvidenceSource,
+    LinkRelationship,
+    ModelPurpose,
+    PullRequestState,
+    SpeechReason,
+)
 from pet_daemon.repository_identity import RemoteRepository
 from pet_daemon.runtime import HookEvent
-from pet_daemon.sessions.naming import NamingConfig, SessionName, SessionNaming
+from pet_daemon.sessions.naming import (
+    RENAME_INTERVAL_SECONDS,
+    NamingConfig,
+    RenameRequest,
+    SessionName,
+    SessionNaming,
+)
 from pet_daemon.storage import Memory
-from pet_daemon.work.models import IntentEvidence
+from pet_daemon.work.models import IntentEvidence, RelatedLink
 from pet_daemon.work.observations import (
     PullRequest,
     PullRequestObservation,
@@ -74,6 +87,7 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
         self.payloads: list[dict[str, object]] = []
         self.callback_success = True
         self.callback_error: Exception | None = None
+        self.now = 0.0
         self.naming = self.create_naming()
         self.hook = HookEvent(
             source="codex",
@@ -104,6 +118,7 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
             self.model,
             cognition.request,
             runner=self.run_callback,
+            clock=lambda: self.now,
         )
 
     async def run_callback(
@@ -166,7 +181,9 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
         await self.finish_naming()
         facts = json.loads(self.model.calls[0]["messages"][0]["content"])
         assert facts["first_prompt"].startswith("Review")
-        assert facts["pr_subject"] == "Hold monitors for deals"
+        assert facts["pr_subjects"] == ["Hold monitors for deals"]
+        assert facts["recent_prompts"] == ["Another prompt"]
+        assert "current_name" not in facts
         assert facts["ticket_subject"] == "hold monitors"
         assert self.payloads[0]["ticket"] == "WM-701"
         assert "pr" not in self.payloads[0]
@@ -206,6 +223,113 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
             self.memory.db.execute("SELECT name FROM session_names").fetchone()[0]
             == "Deal monitor tests"
         )
+
+    def observe_pr(
+        self, number: int, title: str, links: tuple[RelatedLink, ...] = ()
+    ) -> str:
+        url = f"https://github.com/Example/repo/pull/{number}"
+        self.memory.work.observe(
+            PullRequestObservation(
+                ref=url,
+                checked_at=1,
+                pr=PullRequest(
+                    number=number,
+                    url=url,
+                    state=PullRequestState.OPEN,
+                    merged_at=None,
+                    repository=RemoteRepository(value="github.com/example/repo"),
+                    title=title,
+                    related_links=links,
+                ),
+            )
+        )
+        return url
+
+    async def prompt(self, goal: str, pull_request: str | None = None) -> None:
+        hook = self.hook.model_copy(update={"goal": goal, "pull_request": pull_request})
+        self.record(hook)
+        self.naming.ingest(hook)
+        await self.finish_naming()
+
+    async def test_new_pull_requests_rename_after_the_interval(self) -> None:
+        self.model.responses = ["Hide archive tools"]
+        await self.prompt("Stop exposing deal archive", None)
+        await self.prompt("checkin")
+        assert len(self.model.calls) == 1
+        stack = RelatedLink(
+            kind=ArtifactKind.PULL_REQUEST,
+            ref="https://github.com/example/repo/pull/9",
+            relationship=LinkRelationship.STACK_ENTRY,
+            source=EvidenceSource.GITHUB_STACK,
+        )
+        first = self.observe_pr(8, "offer update_deal to Copilot", (stack,))
+        self.observe_pr(9, "run an approved delete_deal")
+        self.model.responses = ["Copilot deal edits"]
+        await self.prompt("Address the bot review", first)
+        assert len(self.model.calls) == 1
+        self.now = RENAME_INTERVAL_SECONDS
+        await self.prompt("<task-notification>\nbackground run\n</task-notification>")
+        assert len(self.model.calls) == 2
+        facts = json.loads(self.model.calls[1]["messages"][0]["content"])
+        assert facts["current_name"] == "Hide archive tools"
+        assert facts["first_prompt"] == "Stop exposing deal archive"
+        assert facts["pr_subjects"] == [
+            "offer update_deal to Copilot",
+            "run an approved delete_deal",
+        ]
+        assert facts["recent_prompts"] == ["checkin", "Address the bot review"]
+        payload = self.payloads[-1]
+        assert payload["reason"] == "drift"
+        assert payload["replaces"] == "Hide archive tools"
+        assert payload["name"] == "Copilot deal edits"
+        assert self.memory.session_name(self.hook.subject) == "Copilot deal edits"
+        self.now = 3 * RENAME_INTERVAL_SECONDS
+        await self.prompt("Back on the first layer", first)
+        assert len(self.model.calls) == 2
+
+    async def test_drift_keeps_a_name_that_still_fits(self) -> None:
+        self.model.responses = ["Deal edits"]
+        await self.prompt("Edit deals")
+        self.now = RENAME_INTERVAL_SECONDS
+        await self.prompt("Open the PR", self.observe_pr(8, "edit deals"))
+        await self.prompt("Look at the review")
+        assert len(self.model.calls) == 2
+        assert len(self.payloads) == 1
+
+    async def test_requests_rename_now_without_the_current_name(self) -> None:
+        self.model.responses = ["Hide archive tools", "Copilot deal edits"]
+        await self.prompt("Stop exposing deal archive")
+        request = RenameRequest.parse(
+            {
+                "kind": "rename_session",
+                "harness": "codex",
+                "session": "thread",
+                "zmx_session": "terminal",
+                "request_id": "r1",
+            }
+        )
+        assert request is not None
+        self.naming.request_name(request)
+        await self.finish_naming()
+        facts = json.loads(self.model.calls[1]["messages"][0]["content"])
+        assert "current_name" not in facts
+        payload = self.payloads[-1]
+        assert (payload["reason"], payload["request_id"]) == ("request", "r1")
+        assert payload["name"] == "Copilot deal edits"
+        assert "replaces" not in payload
+        missing = RenameRequest(
+            request.session.model_copy(update={"native_id": "unknown"}), "other", "r2"
+        )
+        self.naming.request_name(missing)
+        await self.finish_naming()
+        assert self.payloads[-1]["error"] == "MissingIntent"
+        assert self.payloads[-1]["request_id"] == "r2"
+        for invalid in (
+            {"harness": "codex", "session": "thread", "zmx_session": "terminal"},
+            {"harness": "other", "session": "t", "zmx_session": "z", "request_id": "r"},
+            {"harness": "codex", "session": "", "zmx_session": "z", "request_id": "r"},
+        ):
+            assert RenameRequest.parse(invalid) is None
 
     async def test_subagents_and_sessions_without_zmx_are_ignored(self) -> None:
         for changes in (
@@ -405,3 +529,28 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
                     await daemon.close()
         assert len(self.model.calls) == 1
         assert len(self.payloads) == 1
+
+    async def test_daemon_routes_rename_requests_to_naming(self) -> None:
+        config = self.daemon_config()
+        async with AsyncAnthropic(api_key="test") as client:
+            daemon = Daemon(config, client)
+            try:
+                naming = daemon.naming
+                assert naming is not None
+                naming.client = self.model
+                naming.runner = self.run_callback
+                daemon.receive(json.dumps(self.hook.packet()).encode())
+                await asyncio.gather(*tuple(naming.tasks.values()))
+                packet = {
+                    "kind": "rename_session",
+                    "harness": "codex",
+                    "session": "thread",
+                    "zmx_session": "terminal",
+                    "request_id": "r1",
+                }
+                daemon.receive(json.dumps(packet).encode())
+                await asyncio.gather(*tuple(naming.tasks.values()))
+            finally:
+                await daemon.close()
+        assert [payload["reason"] for payload in self.payloads] == ["first", "request"]
+        assert self.payloads[1]["request_id"] == "r1"
