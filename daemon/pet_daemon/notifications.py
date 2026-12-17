@@ -14,7 +14,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 from .domain import WaitingKind
 from .logging import get_logger
@@ -37,7 +37,9 @@ class MarkFilter(BaseModel):
 class NotificationFilter(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     cwd: str | None = None
-    zmx_session: str | None = None
+    terminal: str | None = Field(
+        default=None, validation_alias=AliasChoices("terminal", "zmx_session")
+    )
     labels: dict[str, str] = Field(default_factory=dict)
     needs_attention: bool = False
     marks: MarkFilter = Field(default_factory=MarkFilter)
@@ -119,8 +121,8 @@ def matches_filter(
         return False
     if policy.cwd is not None and not fnmatchcase(hook.repo or "", policy.cwd):
         return False
-    if policy.zmx_session is not None and not fnmatchcase(
-        hook.zmx_session or "", policy.zmx_session
+    if policy.terminal is not None and not fnmatchcase(
+        hook.terminal or "", policy.terminal
     ):
         return False
     if any(
@@ -294,7 +296,7 @@ class Notifications:
             "event": kind,
             "harness": hook.source,
             "session": bounded(hook.session),
-            "zmx_session": bounded(hook.zmx_session),
+            "terminal": bounded(hook.terminal),
             "cwd": bounded(hook.repo),
             "tab_title": bounded(hook.tab_title),
             "timestamp": hook.capture_at if hook.capture_at is not None else now,
@@ -302,10 +304,9 @@ class Notifications:
             "last_assistant_message": bounded(hook.progress),
             "workstream_marks": notification_marks(marks),
         }
-        if hook.agent_rc:
-            payload["agent_rc"] = hook.agent_rc.model_dump(
-                mode="json", exclude_none=True
-            )
+        for key, fact in (("binding", hook.binding), ("assignment", hook.assignment)):
+            if fact:
+                payload[key] = fact.model_dump(mode="json", exclude_none=True)
         due = now
         if request is not None:
             payload["_permission_request"] = request.hook.model_dump(
@@ -414,7 +415,9 @@ class Notifications:
             "SELECT payload FROM context WHERE session=?", (session,)
         ).fetchone()
         values = json.loads(row[0]) if row else {}
-        for name in ("repo", "zmx_session", "tab_title"):
+        if "zmx_session" in values:
+            values["terminal"] = values.pop("zmx_session")
+        for name in ("repo", "terminal", "tab_title"):
             value = getattr(hook, name)
             if value is not None:
                 values[name] = bounded(value)

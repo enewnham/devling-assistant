@@ -24,7 +24,7 @@ from .domain import (
     SessionSource,
     WaitingKind,
 )
-from .identity import LocalSession, SessionIdentity
+from .identity import SessionBinding, SessionIdentity, WorkAssignment
 from .types import JSONObject
 
 type ProcessPacket = dict[str, object]
@@ -143,7 +143,8 @@ class ProcessIdentity(BaseModel):
 
 
 class HookEvent(BaseModel):
-    agent_rc: LocalSession | None = None
+    binding: SessionBinding | None = None
+    assignment: WorkAssignment | None = None
     kind: Literal["event"] = "event"
     source: SessionSource
     session: str = Field(min_length=1)
@@ -167,7 +168,7 @@ class HookEvent(BaseModel):
     repository: str | None = None
     branch: str | None = None
     pull_request: str | None = None
-    zmx_session: str | None = None
+    terminal: str | None = None
     tab_title: str | None = None
     labels: dict[str, str] = Field(default_factory=dict)
     waiting_kind: WaitingKind | None = None

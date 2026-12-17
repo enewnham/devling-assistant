@@ -24,10 +24,10 @@ from .logging import get_logger
 from .mcp.sessions import SessionPublisher
 from .notifications import Notifications
 from .runtime import HookEvent, RandomSource
-from .sessions import agent_rc
 from .sessions.naming import RenameRequest, SessionNaming
 from .sessions.processes import ProcessTracker
 from .sessions.reactions import SessionReactions
+from .sessions.resolver import Resolver
 from .sessions.tracking import Sessions
 from .sources import RepositoryTracker
 from .sources.hooks import normalize_hook
@@ -107,6 +107,8 @@ class Daemon:
         rng: RandomSource | None = None,
         wall_clock: Callable[[], float] = time.time,
     ) -> None:
+        self.resolver = Resolver(config.sessions) if config.sessions else None
+        self.hooks: asyncio.Queue[HookEvent] = asyncio.Queue()
         self.config = config
         self.clock = clock
         self.wall_clock = wall_clock
@@ -231,10 +233,14 @@ class Daemon:
         self.sender.setblocking(False)
         if self.notifications is not None:
             self.notifications.schedule()
-        if self.naming is not None:
-            path = agent_rc.sessions_path()
-            for live in agent_rc.live_sessions(path):
-                self.naming.resume(live)
+        if self.resolver:
+            self._cleanup.push_async_callback(self.resolver.close)
+            worker = asyncio.create_task(self.consume_hooks(self.resolver))
+            self._cleanup.push_async_callback(self.stop_hooks, worker)
+            if self.naming:
+                inventory = await self.resolver.ask(operation="list")
+                for live in inventory.sessions:
+                    self.naming.resume(live)
         self.loop_task = asyncio.create_task(self.loop())
         self._cleanup.push_async_callback(self._stop_loop, self.loop_task)
         log.debug(
@@ -286,13 +292,10 @@ class Daemon:
         if packet.get("kind") == "event":
             hook = normalize_hook(packet)
             if hook is not None:
-                hook.agent_rc = agent_rc.capture(hook, agent_rc.sessions_path())
-                self.application.ingest(hook)
-                if self.naming is not None:
-                    self.naming.ingest(hook)
-                if self.notifications is not None:
-                    self.notifications.ingest(hook)
-                    self.notifications.schedule()
+                if self.resolver:
+                    self.hooks.put_nowait(hook)
+                else:
+                    self.ingest_hook(hook)
         elif packet.get("kind") == "rename_session":
             request = RenameRequest.parse(packet)
             if request is None or self.naming is None:
@@ -304,6 +307,28 @@ class Daemon:
         else:
             self.application.receive(packet)
         self.wakeup.set()
+
+    async def stop_hooks(self, worker: asyncio.Task[None]) -> None:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+
+    async def consume_hooks(self, resolver: Resolver) -> None:
+        while True:
+            hook = await self.hooks.get()
+            try:
+                await resolver.resolve(hook)
+                self.ingest_hook(hook)
+                self.wakeup.set()
+            except Exception:
+                log.exception("hook.ingestion_failed")
+
+    def ingest_hook(self, hook: HookEvent) -> None:
+        self.application.ingest(hook)
+        if self.naming:
+            self.naming.ingest(hook)
+        if self.notifications:
+            self.notifications.ingest(hook)
+            self.notifications.schedule()
 
     async def loop(self) -> None:
         commentary: asyncio.Task[None] | None = None

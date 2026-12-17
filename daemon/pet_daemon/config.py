@@ -15,6 +15,7 @@ from pydantic import (
 
 from .notifications import NotifyConfig
 from .sessions.naming import NamingConfig
+from .sessions.resolver import SessionConfig
 
 DEFAULT_PERSONA = """
 You're a small, perceptive companion: curious, warm, quietly mischievous,
@@ -167,6 +168,7 @@ class Config(BaseModel):
     max_tokens: PositiveInt = 512
     behavior: BehaviorConfig = Field(default_factory=BehaviorConfig)
     notify: NotifyConfig | None = None
+    sessions: SessionConfig | None = None
     naming: NamingConfig | None = None
     navigation: NavigationConfig = Field(default_factory=NavigationConfig)
 

@@ -119,10 +119,8 @@ def report_source(row: sqlite3.Row) -> Source:
             "ingested_at": report.ingested_at,
             "context": report.context.model_dump(mode="json"),
             "hook_kind": report.hook_kind,
-            **(
-                {"agent_rc": report.agent_rc.model_dump(mode="json", exclude_none=True)}
-                if report.agent_rc
-                else {}
+            **report.model_dump(
+                mode="json", include={"binding", "assignment"}, exclude_none=True
             ),
             **(
                 {

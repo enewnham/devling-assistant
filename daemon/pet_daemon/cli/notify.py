@@ -76,7 +76,7 @@ def main() -> None:
     )
     rename.add_argument("--harness", required=True, choices=("claude", "codex", "grok"))
     rename.add_argument("--session", required=True, help="the harness thread id")
-    rename.add_argument("--zmx", required=True, help="the zmx session name")
+    rename.add_argument("--terminal", "--zmx", required=True, help="the terminal name")
     rename.add_argument("--request-id", required=True)
     speech = commands.add_parser("speak", help="request asynchronous commentary")
     speech.add_argument("--context", required=True)
@@ -92,7 +92,7 @@ def main() -> None:
             "kind": "rename_session",
             "harness": args.harness,
             "session": args.session,
-            "zmx_session": args.zmx,
+            "terminal": args.terminal,
             "request_id": args.request_id,
         }
     elif args.command == "speak":

@@ -1,10 +1,9 @@
 import asyncio
 import base64
 import json
-import sqlite3
+import sys
 import tempfile
 import unittest
-from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -25,7 +24,7 @@ from pet_daemon.domain import (
     PullRequestState,
     SpeechReason,
 )
-from pet_daemon.identity import LocalSession
+from pet_daemon.identity import WorkAssignment
 from pet_daemon.repository_identity import RemoteRepository
 from pet_daemon.runtime import HookEvent
 from pet_daemon.sessions.naming import (
@@ -35,6 +34,7 @@ from pet_daemon.sessions.naming import (
     SessionName,
     SessionNaming,
 )
+from pet_daemon.sessions.resolver import SessionConfig
 from pet_daemon.storage import Memory
 from pet_daemon.work.models import IntentEvidence, RelatedLink
 from pet_daemon.work.narrative import NarrativeStatement, WorkNarrative
@@ -100,7 +100,7 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
             repo="/repo",
             branch="fix-sockets",
             pull_request="https://github.com/example/repo/pull/7",
-            zmx_session="terminal",
+            terminal="terminal",
         )
 
     def record(self, hook: HookEvent) -> None:
@@ -155,8 +155,8 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
         (payload,) = self.payloads
         assert payload["name"] == "fix sockets"
         assert payload["harness"] == "codex"
-        assert payload["thread_id"] == payload["session"] == "thread"
-        assert payload["zmx_session"] == "terminal"
+        assert payload["session"] == "thread"
+        assert payload["terminal"] == "terminal"
         assert "pr" not in payload
         assert payload["proposal_id"]
 
@@ -201,7 +201,7 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
                         text="/workbench:pr-shepherd this PR stack, address CI",
                     ),
                 ),
-                agent_rc=LocalSession(session_id="rc", zmx_id="z", work_id="WM-807"),
+                assignment=WorkAssignment(work_id="WM-807"),
             )
         )
         self.observe_pr(8, "feat(ai): offer update_deal to Copilot [WM-807]")
@@ -370,7 +370,7 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
                 "kind": "rename_session",
                 "harness": "codex",
                 "session": "thread",
-                "zmx_session": "terminal",
+                "terminal": "terminal",
                 "request_id": "r1",
             }
         )
@@ -391,16 +391,16 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
         assert self.payloads[-1]["error"] == "MissingIntent"
         assert self.payloads[-1]["request_id"] == "r2"
         for invalid in (
-            {"harness": "codex", "session": "thread", "zmx_session": "terminal"},
-            {"harness": "other", "session": "t", "zmx_session": "z", "request_id": "r"},
-            {"harness": "codex", "session": "", "zmx_session": "z", "request_id": "r"},
+            {"harness": "codex", "session": "thread", "terminal": "terminal"},
+            {"harness": "other", "session": "t", "terminal": "z", "request_id": "r"},
+            {"harness": "codex", "session": "", "terminal": "z", "request_id": "r"},
         ):
             assert RenameRequest.parse(invalid) is None
 
     async def test_subagents_and_sessions_without_zmx_are_ignored(self) -> None:
         for changes in (
             {"parent": "parent"},
-            {"zmx_session": None},
+            {"terminal": None},
             {"event": "progress"},
         ):
             self.naming.ingest(self.hook.model_copy(update=changes))
@@ -486,7 +486,7 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
                 source=source,
                 session="thread",
                 event="intent",
-                zmx_session="terminal",
+                terminal="terminal",
                 goal="Fix sockets",
             )
             self.record(hook)
@@ -521,17 +521,6 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
     async def test_restart_resumes_unnamed_live_sessions_after_model_failure(
         self,
     ) -> None:
-        path = self.root / "sessions.db"
-        with closing(sqlite3.connect(path)) as db:
-            db.executescript("""
-                CREATE TABLE sessions(harness,harness_thread_id,zmx_name,zmx_id,status,canonical_name,group_name);
-                INSERT INTO sessions VALUES
-                  ('codex','thread','terminal','1','idle','Initial title','Ready'),
-                  ('codex','missing','missing','5','idle',NULL,NULL),
-                  ('codex','other','other','2','working','Chosen','Ready'),
-                  ('codex','group','pending','4','idle','Chosen','Naming…'),
-                  ('codex','ended','closed','3','ended',NULL,'Naming…');
-            """)
         config = self.daemon_config()
         async with AsyncAnthropic(api_key="test") as client:
             daemon = Daemon(config, client)
@@ -546,7 +535,7 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
                     body=None,
                 )
                 missing = self.hook.model_copy(
-                    update={"session": "missing", "zmx_session": None}
+                    update={"session": "missing", "terminal": None}
                 )
                 daemon.receive(json.dumps(missing.packet()).encode())
                 daemon.application.memory.save_session_name(
@@ -564,16 +553,32 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
                 assert daemon.naming is not None
                 daemon.naming.client = self.model
                 daemon.naming.runner = self.run_callback
-                with patch(
-                    "pet_daemon.daemon.agent_rc.sessions_path", return_value=path
-                ):
-                    await daemon.start()
-                assert len(daemon.naming.tasks) == 3
+                from pet_daemon.sessions.resolver import Resolver
+
+                inventory = {
+                    "sessions": [
+                        {
+                            "harness": "codex",
+                            "session": thread,
+                            "terminal": terminal,
+                            "needs_name": missing_title,
+                        }
+                        for thread, terminal, missing_title in [
+                            ("thread", "terminal", False),
+                            ("missing", "missing", True),
+                            ("other", "other", False),
+                        ]
+                    ]
+                }
+                script = f"import sys; [print({json.dumps(inventory)!r},flush=True) for line in sys.stdin]"
+                daemon.resolver = Resolver(
+                    SessionConfig(command=(sys.executable, "-c", script))
+                )
+                await daemon.start()
+                assert len(daemon.naming.tasks) == 2
                 await asyncio.gather(*tuple(daemon.naming.tasks.values()))
-                results = {item["zmx_session"]: item for item in self.payloads[1:]}
+                results = {item["terminal"]: item for item in self.payloads[1:]}
                 assert results["terminal"]["name"] == "fix sockets"
-                assert results["pending"]["group_only"] is True
-                assert "name" not in results["pending"]
                 assert results["missing"]["name"] == "fix sockets"
                 assert len(self.model.calls) == 3
             finally:
@@ -613,7 +618,7 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
                     "kind": "rename_session",
                     "harness": "codex",
                     "session": "thread",
-                    "zmx_session": "terminal",
+                    "terminal": "terminal",
                     "request_id": "r1",
                 }
                 daemon.receive(json.dumps(packet).encode())

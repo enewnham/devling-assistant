@@ -96,7 +96,7 @@ class NotificationTests(unittest.IsolatedAsyncioTestCase):
             self.hook(
                 event="session_start",
                 repo="/work/project",
-                zmx_session="work",
+                terminal="work",
                 tab_title="Review",
             )
         )
@@ -106,7 +106,7 @@ class NotificationTests(unittest.IsolatedAsyncioTestCase):
         await self.queue.deliver()
         payload = json.loads(self.output.read_text())
         self.assertEqual(payload["cwd"], "/work/project")
-        self.assertEqual(payload["zmx_session"], "work")
+        self.assertEqual(payload["terminal"], "work")
         self.assertEqual(payload["event"], "turn_done")
         self.assertNotIn("secret-value", self.output.read_text())
         self.assertLessEqual(len(payload["last_assistant_message"].encode()), 2048)
@@ -117,17 +117,22 @@ class NotificationTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         link = {
             "session_id": "local-one",
-            "zmx_id": "47:100",
+            "instance_id": "47:100",
+        }
+        assignment = {
             "pr": "org/backend#4",
             "work_id": "WM-35",
         }
-        self.queue.ingest(self.hook(zmx_session="same-name", agent_rc=link))
+        self.queue.ingest(
+            self.hook(terminal="same-name", binding=link, assignment=assignment)
+        )
         stored = json.loads(
             self.queue.db.execute("SELECT payload FROM outbox").fetchone()[0]
         )
         for attempt in (1, 2):
             payload = json.loads(self.queue.delivery_payload(stored, attempt))
-            self.assertEqual(payload["agent_rc"], link)
+            self.assertEqual(payload["binding"], link)
+            self.assertEqual(payload["assignment"], assignment)
             self.assertEqual(payload["id"], stored["id"])
 
     async def test_filters_require_matching_patterns_labels_and_attention(self) -> None:
@@ -135,14 +140,14 @@ class NotificationTests(unittest.IsolatedAsyncioTestCase):
             command=self.command,
             filter={
                 "cwd": "/work/*",
-                "zmx_session": "build-*",
+                "terminal": "build-*",
                 "labels": {"owner": "maintainer"},
                 "needs_attention": True,
             },
         )
         base = {
             "repo": "/work/repo",
-            "zmx_session": "build-one",
+            "terminal": "build-one",
             "labels": {"owner": "maintainer"},
         }
         self.queue.ingest(self.hook(**base, progress="All done"))
@@ -150,9 +155,7 @@ class NotificationTests(unittest.IsolatedAsyncioTestCase):
         self.queue.ingest(
             self.hook(**{**base, "labels": {"owner": "someone"}}, progress="Failed")
         )
-        self.queue.ingest(
-            self.hook(**{**base, "zmx_session": "other"}, progress="Failed")
-        )
+        self.queue.ingest(self.hook(**{**base, "terminal": "other"}, progress="Failed"))
         self.assertEqual(self.count(), 0)
         self.queue.ingest(self.hook(**base, event="waiting", waiting_kind="permission"))
         self.assertEqual(self.count(), 1)

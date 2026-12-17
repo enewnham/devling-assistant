@@ -2722,13 +2722,13 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
             "event": "intent",
             "goal": "Fix socket timeout",
             "repo": self.temp.name,
-            "zmx_session": "work",
+            "terminal": "work",
         }
         self.send(hook)
         await self.wait_for(lambda: output.exists() and output.stat().st_size > 0)
         payload = json.loads(output.read_text())
         self.assertEqual(payload["name"], "fix sockets")
-        self.assertEqual(payload["zmx_session"], "work")
+        self.assertEqual(payload["terminal"], "work")
         naming = require(self.daemon.naming)
         await asyncio.gather(*tuple(naming.tasks.values()))
         await self.daemon.close()
@@ -2762,7 +2762,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
                 "session": "notify-session",
                 "event": "turn_done",
                 "progress": "Build completed",
-                "zmx_session": "work",
+                "terminal": "work",
                 "tab_title": "Build",
                 "repo": self.temp.name,
             }
@@ -2774,7 +2774,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         payload = json.loads(output.read_text())
         self.assertEqual(payload["event"], "turn_done")
         self.assertEqual(payload["last_assistant_message"], "Build completed")
-        self.assertEqual(payload["zmx_session"], "work")
+        self.assertEqual(payload["terminal"], "work")
 
     async def test_permission_notifications_confirm_the_daemons_pending_request(
         self,

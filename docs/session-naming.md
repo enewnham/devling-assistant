@@ -12,11 +12,11 @@ Naming is disabled by default. Enable it with a `naming` block in
 }
 ```
 
-Devling names a top-level conversation in zmx on its first recorded intent.
+Devling names a top-level conversation in a terminal on its first recorded intent.
 It sends up to 4,000 characters of that cleaned user prose, the work statement
 from the conversation's latest story, and the available child ticket and PR
 subjects to the configured model. The ticket comes from the request, the
-agent-rc assignment or the branch. The PR subjects cover every observed PR the
+work assignment or the branch. The PR subjects cover every observed PR the
 conversation's requests pointed at, the rest of each PR's stack, and the
 ticket's open PRs. The
 notification redactor runs before generation. The model receives no separate
@@ -31,14 +31,14 @@ The story model sets `work_changed` when the developer moves to different work
 or changes what the work covers, measured against the earlier work statement.
 A story without an earlier work statement cannot mark a change.
 
-A change renames the conversation at once when Devling knows its zmx session,
+A change renames the conversation at once when Devling knows its terminal,
 or on its next request otherwise, at least 30 minutes after the last attempt.
 The model receives the current name and keeps it when it still fits. Devling
 then sends nothing. A drift rename carries `replaces` with the name Devling
 last delivered. A receiver that finds another title there keeps that title.
 
 Ask for a fresh name with `bin/pet-notify rename --harness <harness>
---session <thread> --zmx <zmx-session> --request-id <id>`. The request runs the
+--session <thread> --terminal <terminal> --request-id <id>`. The request runs the
 same naming rules at once without the current name. Its callback echoes
 `request_id`. A conversation without a recorded intent gets
 `error: "MissingIntent"`.
@@ -58,8 +58,7 @@ The callback receives a JSON object on stdin with a stable proposal ID.
   "prompt_version": 3,
   "harness": "codex",
   "session": "native-session-id",
-  "thread_id": "native-session-id",
-  "zmx_session": "terminal-session",
+  "terminal": "terminal-session",
   "reason": "first",
   "cwd": "/path/to/checkout",
   "ticket": "WM-701",
@@ -83,7 +82,5 @@ Devling records a name only after the callback succeeds. If generation or delive
 fails, the next user request can trigger naming from the original intent.
 At startup, Devling retries missing live titles and unfinished attempts from
 the stored first intent. A title supplied at launch is a placeholder: it stays
-visible until the first proposal replaces it. If only the workstream group still shows `Naming…`, Devling
-sends `group_only: true` with the conversation identifiers. Agent-rc uses the
-current title for the pending group without editing the session or its badges.
+visible until the first proposal replaces it. The [session command](session-contract.md) supplies live conversations for startup recovery.
 Removing the naming block disables naming.

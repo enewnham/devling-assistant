@@ -21,7 +21,7 @@ from ..storage import Memory
 from ..work.history import report_prose
 from ..work.models import ReportContext, SessionReport
 from ..work.observations import PullRequest
-from .agent_rc import LiveSession
+from .resolver import LiveSession
 
 if TYPE_CHECKING:
     from ..commentary.contracts import RequestFactory
@@ -77,26 +77,28 @@ class NamingReason(StrEnum):
 @dataclass(frozen=True)
 class RenameRequest:
     session: SessionIdentity
-    zmx_session: str
+    terminal: str
     request_id: str
 
     @classmethod
     def parse(cls, packet: Mapping[str, object]) -> RenameRequest | None:
-        fields = [packet.get(key) for key in ("harness", "session", "zmx_session")]
+        if "zmx_session" in packet:
+            packet = {"terminal": packet["zmx_session"], **packet}
+        fields = [packet.get(key) for key in ("harness", "session", "terminal")]
         request_id = packet.get("request_id")
         values = [*fields, request_id]
         if not all(
             isinstance(value, str) and 0 < len(value) <= 256 for value in values
         ):
             return None
-        harness, thread, zmx_session = (str(value) for value in fields)
+        harness, thread, terminal = (str(value) for value in fields)
         try:
             source = SessionSource(harness)
         except ValueError:
             return None
         return cls(
             SessionIdentity(source=source, native_id=thread),
-            zmx_session,
+            terminal,
             str(request_id),
         )
 
@@ -162,8 +164,8 @@ def observed_pr(memory: Memory, context: ReportContext) -> PullRequest | None:
 
 
 def work_ticket(report: SessionReport) -> str | None:
-    """Find the ticket the session's request, agent-rc assignment or branch names."""
-    local = report.agent_rc
+    """Find the ticket the session's request, assignment or branch names."""
+    local = report.assignment
     work_id = local.work_id if local else None
     candidates = (
         TICKET.search(report_prose(report)),
@@ -254,11 +256,11 @@ class SessionNaming:
         self.attempted_at: dict[SessionIdentity, float] = {}
 
     def ingest(self, hook: HookEvent) -> None:
-        if hook.event != "intent" or hook.parent or not hook.zmx_session:
+        if hook.event != "intent" or hook.parent or not hook.terminal:
             return
-        self.terminals[hook.subject] = hook.zmx_session
+        self.terminals[hook.subject] = hook.terminal
         if not self.memory.has_session_name(hook.subject):
-            self.schedule(hook.subject, hook.zmx_session)
+            self.schedule(hook.subject, hook.terminal)
             return
         self.rename_drifted(hook.subject)
 
@@ -275,7 +277,7 @@ class SessionNaming:
     def request_name(self, request: RenameRequest) -> None:
         self.schedule(
             request.session,
-            request.zmx_session,
+            request.terminal,
             reason=NamingReason.REQUEST,
             request_id=request.request_id,
         )
@@ -287,17 +289,14 @@ class SessionNaming:
         )
 
     def resume(self, live: LiveSession) -> None:
-        if not live.has_title or self.memory.is_naming_pending(live.session):
-            self.schedule(live.session, live.terminal)
-        elif live.needs_group:
-            self.schedule(live.session, live.terminal, group_only=True)
+        if live.needs_name or self.memory.is_naming_pending(live.subject):
+            self.schedule(live.subject, live.terminal)
 
     def schedule(
         self,
         session: SessionIdentity,
-        zmx_session: str,
+        terminal: str,
         *,
-        group_only: bool = False,
         reason: NamingReason = NamingReason.FIRST,
         request_id: str | None = None,
     ) -> None:
@@ -306,8 +305,7 @@ class SessionNaming:
         task = asyncio.create_task(
             self.name(
                 session,
-                zmx_session,
-                group_only=group_only,
+                terminal,
                 reason=reason,
                 request_id=request_id,
             )
@@ -338,16 +336,15 @@ class SessionNaming:
                 log.warning("naming.retry", error=type(error).__name__)
                 await asyncio.sleep(1)
         name = SessionName.model_validate(result).name.strip()
-        if not name or name == "Naming…":
+        if not name:
             raise ValueError("Missing name")
         return name
 
     async def name(
         self,
         session: SessionIdentity,
-        zmx_session: str,
+        terminal: str,
         *,
-        group_only: bool = False,
         reason: NamingReason = NamingReason.FIRST,
         request_id: str | None = None,
     ) -> None:
@@ -356,16 +353,11 @@ class SessionNaming:
             "prompt_version": PROMPT_VERSION,
             "harness": session.source,
             "session": session.native_id,
-            "thread_id": session.native_id,
-            "zmx_session": zmx_session,
+            "terminal": terminal,
             "reason": reason,
         }
         if request_id:
             callback["request_id"] = request_id
-        if group_only:
-            callback["group_only"] = True
-            await self.deliver(json.dumps(callback).encode(), session)
-            return
         report = self.memory.first_intent(session)
         if not report:
             log.warning(

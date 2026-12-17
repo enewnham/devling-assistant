@@ -960,7 +960,8 @@ class Sessions:
         if event.progress and event.waiting_kind != WaitingKind.PERMISSION_CHECK:
             reports.append(ProgressEvidence(session=key, text=event.progress))
         return SessionObservation(
-            agent_rc=event.agent_rc,
+            binding=event.binding,
+            assignment=event.assignment,
             capture_at=event.capture_at,
             origin=event.subject,
             hook_kind=event.event,

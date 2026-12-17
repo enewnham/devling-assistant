@@ -52,20 +52,20 @@ def run_hook(
 class HookZmxSessionTests(unittest.TestCase):
     def test_codex_daemon_hook_takes_zmx_session_from_thread_window(self) -> None:
         [packet] = run_hook("codex", None, PAYLOAD, [CODEX_WINDOW])
-        self.assertEqual(packet["zmx_session"], "simple-pet-codex-72705")
+        self.assertEqual(packet["terminal"], "simple-pet-codex-72705")
 
     def test_codex_daemon_hook_without_thread_window_omits_zmx_session(self) -> None:
         [packet] = run_hook("codex", None, PAYLOAD, [])
-        self.assertNotIn("zmx_session", packet)
+        self.assertNotIn("terminal", packet)
 
     def test_codex_daemon_hook_keeps_payload_zmx_session(self) -> None:
-        payload = {**PAYLOAD, "zmx_session": "work"}
+        payload = {**PAYLOAD, "terminal": "work"}
         [packet] = run_hook("codex", None, payload, [CODEX_WINDOW])
-        self.assertEqual(packet["zmx_session"], "work")
+        self.assertEqual(packet["terminal"], "work")
 
     def test_codex_client_hook_keeps_env_zmx_session(self) -> None:
         [packet] = run_hook("codex", CLIENT, PAYLOAD, [CODEX_WINDOW])
-        self.assertEqual(packet["zmx_session"], "launcher-codex-1")
+        self.assertEqual(packet["terminal"], "launcher-codex-1")
 
 
 class ThreadZmxSessionTests(unittest.TestCase):

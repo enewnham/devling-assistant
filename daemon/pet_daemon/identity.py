@@ -1,12 +1,16 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from .domain import SessionSource
 
 
-class LocalSession(BaseModel):
+class SessionBinding(BaseModel):
     model_config = ConfigDict(frozen=True)
-    session_id: str
-    zmx_id: str
+    session_id: str = Field(min_length=1, max_length=256)
+    instance_id: str = Field(min_length=1, max_length=256)
+
+
+class WorkAssignment(BaseModel):
+    model_config = ConfigDict(frozen=True)
     work_id: str | None = None
     ticket: str | None = None
     pr: str | None = None

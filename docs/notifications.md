@@ -10,7 +10,7 @@ Notifications are disabled by default. Add an optional `notify` block to
     "events": ["turn_done", "turn_error", "session_end", "permission_pending"],
     "filter": {
       "cwd": "/Users/me/sc/*",
-      "zmx_session": "work-*",
+      "terminal": "work-*",
       "labels": {"owner": "me"},
       "needs_attention": true
     },
@@ -78,7 +78,7 @@ Changing a mark affects subsequent events. Delivered `workstream_marks` contains
 status, priority, and up to 32 redacted tags. Free-form mark notes, goals, and titles
 stay in MCP results.
 
-The hook input accepts optional `zmx_session`, `tab_title`, and `labels` fields.
+The hook input accepts optional `terminal`, `tab_title`, and `labels` fields.
 The hook adapter also reads `ZMX_SESSION` for the zmx name. A Codex hook run by the shared
 app-server daemon ignores `ZMX_SESSION`, because the daemon inherits it from
 whichever session launched it. It takes the zmx name from the Kitty window whose
@@ -90,7 +90,7 @@ are retained for at most 1,000 recent sessions. A new intent clears retained
 assistant text. Only assistant progress and final messages supply that text.
 
 The daemon executes the argv list directly and writes one JSON object to stdin.
-The object contains `id`, `event`, `harness`, `session`, `zmx_session`, `cwd`,
+The object contains `id`, `event`, `harness`, `session`, `terminal`, `cwd`,
 `tab_title`, `last_assistant_message`, and `workstream_marks`. `timestamp` is the
 original hook capture time when supplied, or its arrival time. `received_at` is
 the daemon's arrival time. Each attempt adds `delivery_attempt_at`,
@@ -101,8 +101,8 @@ assignments, authorization headers, private keys, known token prefixes, and URL
 passwords. Review which sessions you include because arbitrary secrets in prose
 cannot be reliably recognized.
 
-When the harness, thread and terminal match one live agent-rc session,
-`agent_rc` carries its session UUID, zmx instance and available work assignment.
+The [session contract](session-contract.md) supplies optional `binding` and
+`assignment` fields captured with this event.
 Retries keep the original event ID and binding. The local notification router
 skips events with a missing or changed binding, including a reused zmx name.
 

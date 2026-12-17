@@ -19,7 +19,11 @@ def normalize_hook(packet: object) -> HookEvent | None:
         return None
     data = dict(packet)
     data.pop("kind", None)
-    data.pop("agent_rc", None)
+    if data.get("parent"):
+        data.pop("binding", None)
+        data.pop("assignment", None)
+    if "zmx_session" in data:
+        data.setdefault("terminal", data.pop("zmx_session"))
     if "manual" in data:
         data["manual"] = bool(data["manual"])
     data["owner"] = ProcessIdentity.parse(data.get("owner"))

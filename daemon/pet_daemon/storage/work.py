@@ -151,7 +151,8 @@ class SQLiteWorkRepository:
             if (
                 recorded.payload == report.payload
                 and recorded.context == report.context
-                and recorded.agent_rc == report.agent_rc
+                and recorded.binding == report.binding
+                and recorded.assignment == report.assignment
             ):
                 return False
         cursor = self.db.execute(

@@ -240,11 +240,19 @@ def is_active(thread: Thread, now: float) -> bool:
 def assignments(thread: Thread, limit: int) -> list[dict[str, object]]:
     latest: dict[str, dict[str, object]] = {}
     for source in thread.reports:
-        link = source.provenance.get("agent_rc")
+        link = source.provenance.get("binding")
         if isinstance(link, dict):
             latest.setdefault(
                 link["session_id"],
-                {"session": source.provenance["session"], "agent_rc": link},
+                {
+                    "session": source.provenance["session"],
+                    "binding": link,
+                    **(
+                        {"assignment": source.provenance["assignment"]}
+                        if "assignment" in source.provenance
+                        else {}
+                    ),
+                },
             )
     return list(latest.values())[:limit]
 

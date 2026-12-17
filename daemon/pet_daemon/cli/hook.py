@@ -216,7 +216,11 @@ def update(
         reported = string(payload.get("last_assistant_message"))
         progress = reported or None
     fields = {
-        "zmx_session": string(payload.get("zmx_session"), os.environ.get("ZMX_SESSION"))
+        "terminal": string(
+            payload.get("terminal"),
+            payload.get("zmx_session"),
+            os.environ.get("ZMX_SESSION"),
+        )
         or None,
         "tab_title": string(payload.get("tab_title")) or None,
         "capture_at": time.time(),
@@ -242,6 +246,10 @@ def update(
         **{name: value for name, value in fields.items() if value is not None},
     }
     labels = {str(k): str(v) for k, v in object_value(payload.get("labels")).items()}
+    if not packet.get("parent"):
+        for key in ("binding", "assignment"):
+            if isinstance(payload.get(key), dict):
+                packet[key] = payload[key]
     if labels:
         packet["labels"] = labels
     return packet
@@ -269,12 +277,12 @@ def main() -> None:
         elif source == SessionSource.CODEX:
             # Skip the daemon's inherited env; its ZMX_SESSION names whichever session launched it.
             thread = string(payload.get("session_id"))
-            zmx_session = string(payload.get("zmx_session")) or thread_zmx_session(
-                thread, kitty_windows()
-            )
-            hook.pop("zmx_session", None)
-            if zmx_session:
-                hook["zmx_session"] = zmx_session
+            terminal = string(
+                payload.get("terminal"), payload.get("zmx_session")
+            ) or thread_zmx_session(thread, kitty_windows())
+            hook.pop("terminal", None)
+            if terminal:
+                hook["terminal"] = terminal
         send(hook)
     print("{}")
 
