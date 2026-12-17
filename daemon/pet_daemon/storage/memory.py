@@ -316,7 +316,7 @@ class Memory:
     def session_pull_requests(self, session: SessionIdentity) -> tuple[str, ...]:
         rows = self.db.execute(
             """SELECT json_extract(data,'$.context.pull_request') AS ref
-            FROM work_reports WHERE pet=? AND source=? AND session=? AND ref IS NOT NULL
+            FROM work_reports WHERE pet=? AND source=? AND session=? AND ref != ''
             GROUP BY ref ORDER BY min(id)""",
             (self.pet, *session_values(session)),
         ).fetchall()
