@@ -100,6 +100,8 @@ class FixtureModel:
         sources = payload["current_moment"]["evidence"]
         intent = next(source for source in sources if source["id"] == latest)
         return {
+            "work": {"text": intent["text"][:200], "sources": [latest]},
+            "work_changed": False,
             "intent": {"text": intent["text"][:400], "sources": [latest]},
             "decisions": [],
             "progress": [

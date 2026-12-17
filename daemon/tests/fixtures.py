@@ -48,6 +48,8 @@ def story_response(request: ModelRequest) -> dict[str, object]:
         and item.get("text")
     ][-4:]
     return {
+        "work": {"text": source["text"][:200], "sources": [latest]},
+        "work_changed": False,
         "intent": {"text": source["text"][:400], "sources": [latest]},
         "decisions": [],
         "progress": progress,

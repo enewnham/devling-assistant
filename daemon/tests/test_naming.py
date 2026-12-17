@@ -36,6 +36,7 @@ from pet_daemon.sessions.naming import (
 )
 from pet_daemon.storage import Memory
 from pet_daemon.work.models import IntentEvidence, RelatedLink
+from pet_daemon.work.narrative import NarrativeStatement, WorkNarrative
 from pet_daemon.work.observations import (
     PullRequest,
     PullRequestObservation,
@@ -182,7 +183,6 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
         facts = json.loads(self.model.calls[0]["messages"][0]["content"])
         assert facts["first_prompt"].startswith("Review")
         assert facts["pr_subjects"] == ["Hold monitors for deals"]
-        assert facts["recent_prompts"] == ["Another prompt"]
         assert "current_name" not in facts
         assert facts["ticket_subject"] == "hold monitors"
         assert self.payloads[0]["ticket"] == "WM-701"
@@ -251,11 +251,21 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
         self.naming.ingest(hook)
         await self.finish_naming()
 
-    async def test_new_pull_requests_rename_after_the_interval(self) -> None:
+    def save_work(self, text: str) -> None:
+        self.memory.save_narrative(
+            WorkNarrative(
+                subject_id=self.hook.subject,
+                revision="r",
+                work=NarrativeStatement(text=text, sources=("s",)),
+                intent=NarrativeStatement(text="Latest ask", sources=("s",)),
+            )
+        )
+
+    async def test_work_change_renames_from_the_story_after_the_interval(
+        self,
+    ) -> None:
         self.model.responses = ["Hide archive tools"]
-        await self.prompt("Stop exposing deal archive", None)
-        await self.prompt("checkin")
-        assert len(self.model.calls) == 1
+        await self.prompt("Stop exposing deal archive")
         stack = RelatedLink(
             kind=ArtifactKind.PULL_REQUEST,
             ref="https://github.com/example/repo/pull/9",
@@ -264,35 +274,55 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
         )
         first = self.observe_pr(8, "offer update_deal to Copilot", (stack,))
         self.observe_pr(9, "run an approved delete_deal")
+        await self.prompt("Open the stack", first)
+        assert len(self.model.calls) == 1
+        self.save_work("Give Copilot whole-deal update and approved delete")
         self.model.responses = ["Copilot deal edits"]
-        await self.prompt("Address the bot review", first)
+        self.naming.mark_work_changed(self.hook.subject)
+        await self.finish_naming()
         assert len(self.model.calls) == 1
         self.now = RENAME_INTERVAL_SECONDS
-        await self.prompt("<task-notification>\nbackground run\n</task-notification>")
+        await self.prompt("checkin")
         assert len(self.model.calls) == 2
         facts = json.loads(self.model.calls[1]["messages"][0]["content"])
         assert facts["current_name"] == "Hide archive tools"
+        assert facts["current_work"] == (
+            "Give Copilot whole-deal update and approved delete"
+        )
         assert facts["first_prompt"] == "Stop exposing deal archive"
         assert facts["pr_subjects"] == [
             "offer update_deal to Copilot",
             "run an approved delete_deal",
         ]
-        assert facts["recent_prompts"] == ["checkin", "Address the bot review"]
         payload = self.payloads[-1]
         assert payload["reason"] == "drift"
         assert payload["replaces"] == "Hide archive tools"
         assert payload["name"] == "Copilot deal edits"
         assert self.memory.session_name(self.hook.subject) == "Copilot deal edits"
         self.now = 3 * RENAME_INTERVAL_SECONDS
-        await self.prompt("Back on the first layer", first)
+        await self.prompt("Address the bot review", first)
         assert len(self.model.calls) == 2
+
+    async def test_work_change_renames_at_once_when_the_terminal_is_known(
+        self,
+    ) -> None:
+        self.model.responses = ["Edit deals", "Delete deals"]
+        await self.prompt("Edit deals")
+        self.now = RENAME_INTERVAL_SECONDS
+        self.save_work("Delete deals after approval")
+        self.naming.mark_work_changed(self.hook.subject)
+        await self.finish_naming()
+        assert [payload.get("name") for payload in self.payloads] == [
+            "Edit deals",
+            "Delete deals",
+        ]
 
     async def test_drift_keeps_a_name_that_still_fits(self) -> None:
         self.model.responses = ["Deal edits"]
         await self.prompt("Edit deals")
         self.now = RENAME_INTERVAL_SECONDS
-        await self.prompt("Open the PR", self.observe_pr(8, "edit deals"))
-        await self.prompt("Look at the review")
+        self.naming.mark_work_changed(self.hook.subject)
+        await self.finish_naming()
         assert len(self.model.calls) == 2
         assert len(self.payloads) == 1
 
@@ -539,6 +569,8 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
                 assert naming is not None
                 naming.client = self.model
                 naming.runner = self.run_callback
+                cognition = daemon.application.cognition
+                assert cognition.work_changed == naming.mark_work_changed
                 daemon.receive(json.dumps(self.hook.packet()).encode())
                 await asyncio.gather(*tuple(naming.tasks.values()))
                 packet = {

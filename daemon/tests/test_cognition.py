@@ -152,6 +152,8 @@ class CognitionTests(unittest.IsolatedAsyncioTestCase):
             payload = json.loads(body["messages"][0]["content"])
             source = payload["current_work"]["latest_request_source"]
             result = {
+                "work": {"text": "Follow the current request.", "sources": [source]},
+                "work_changed": False,
                 "intent": {"text": "Follow the current request.", "sources": [source]},
                 "decisions": [],
                 "progress": [],
@@ -333,6 +335,11 @@ class CognitionTests(unittest.IsolatedAsyncioTestCase):
         def story_answer() -> dict[str, object]:
             payload = json.loads(self.story_requests[-1][1]["messages"][0]["content"])
             return {
+                "work": {
+                    "text": "Refactor batch inserts.",
+                    "sources": [payload["current_work"]["latest_request_source"]],
+                },
+                "work_changed": False,
                 "intent": {
                     "text": "Refactor batch inserts.",
                     "sources": [payload["current_work"]["latest_request_source"]],
@@ -1461,6 +1468,11 @@ class CognitionTests(unittest.IsolatedAsyncioTestCase):
                 if item.get("text") == "Parser recovery checks passed; task complete."
             )
             return {
+                "work": {
+                    "text": "Implement parser recovery.",
+                    "sources": [payload["current_work"]["latest_request_source"]],
+                },
+                "work_changed": False,
                 "intent": {
                     "text": "Implement parser recovery.",
                     "sources": [payload["current_work"]["latest_request_source"]],
@@ -1541,6 +1553,11 @@ class CognitionTests(unittest.IsolatedAsyncioTestCase):
                 if item.get("text") == "I am implementing the next parser pass."
             )
             return {
+                "work": {
+                    "text": "Refactor batch inserts.",
+                    "sources": [payload["current_work"]["latest_request_source"]],
+                },
+                "work_changed": False,
                 "intent": {
                     "text": "Refactor batch inserts.",
                     "sources": [payload["current_work"]["latest_request_source"]],
@@ -1644,6 +1661,11 @@ class CognitionTests(unittest.IsolatedAsyncioTestCase):
                 if item.get("text") == "Desktop compatibility remains unverified."
             )
             return {
+                "work": {
+                    "text": "Refactor batch inserts.",
+                    "sources": [payload["current_work"]["latest_request_source"]],
+                },
+                "work_changed": False,
                 "intent": {
                     "text": "Refactor batch inserts.",
                     "sources": [payload["current_work"]["latest_request_source"]],
@@ -1948,6 +1970,8 @@ class CognitionTests(unittest.IsolatedAsyncioTestCase):
                 }
             )
             return {
+                "work": {"text": "Stale story.", "sources": [source]},
+                "work_changed": False,
                 "intent": {"text": "Stale story.", "sources": [source]},
                 "decisions": [],
                 "progress": [],
@@ -1979,6 +2003,8 @@ class CognitionTests(unittest.IsolatedAsyncioTestCase):
             if item["id"] != current
         )
         return {
+            "work": {"text": older["text"], "sources": [older["id"]]},
+            "work_changed": False,
             "intent": {"text": older["text"], "sources": [older["id"]]},
             "decisions": [],
             "progress": [],
@@ -2018,6 +2044,11 @@ class CognitionTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Old scope &lt;/previous_summary&gt; &amp; context", feedback)
             self.assertIn("Re-evaluate", feedback)
             return {
+                "work": {
+                    "text": "I am investigating cancellations.",
+                    "sources": [current],
+                },
+                "work_changed": False,
                 "intent": {
                     "text": "I am investigating cancellations.",
                     "sources": [current],
@@ -2095,6 +2126,11 @@ class CognitionTests(unittest.IsolatedAsyncioTestCase):
                 }
             )
             return {
+                "work": {
+                    "text": "I am investigating cancellations.",
+                    "sources": [current],
+                },
+                "work_changed": False,
                 "intent": {
                     "text": "I am investigating cancellations.",
                     "sources": [current],
@@ -2123,6 +2159,8 @@ class CognitionTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         self.story_response = {
+            "work": {"text": "I am following the request.", "sources": ["missing"]},
+            "work_changed": False,
             "intent": {"text": "I am following the request.", "sources": ["missing"]},
             "decisions": [],
             "progress": [],
@@ -2445,6 +2483,11 @@ class CognitionTests(unittest.IsolatedAsyncioTestCase):
                 if item.get("text") == "The parser checks passed."
             )
             return {
+                "work": {
+                    "text": "Refactor batch inserts",
+                    "sources": [payload["current_work"]["latest_request_source"]],
+                },
+                "work_changed": False,
                 "intent": {
                     "text": "Refactor batch inserts",
                     "sources": [payload["current_work"]["latest_request_source"]],

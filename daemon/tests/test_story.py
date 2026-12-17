@@ -157,6 +157,11 @@ class StoryTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in evidence], ["s1", "s2"])
         narrative = validate(
             {
+                "work": {
+                    "text": "Check parser compatibility",
+                    "sources": [payload["current_work"]["latest_request_source"]],
+                },
+                "work_changed": False,
                 "intent": {
                     "text": "Check parser compatibility",
                     "sources": [payload["current_work"]["latest_request_source"]],
@@ -862,7 +867,13 @@ class StoryTests(unittest.TestCase):
             for index in range(5)
         ]
         narrative = validate(
-            {"intent": statements[0], "decisions": statements, "progress": statements},
+            {
+                "work": statements[0],
+                "work_changed": False,
+                "intent": statements[0],
+                "decisions": statements,
+                "progress": statements,
+            },
             prepared,
         )
         self.memory.save_narrative(narrative)
@@ -874,6 +885,43 @@ class StoryTests(unittest.TestCase):
             [f"{text}{index}" for index in range(5)],
         )
         self.assertEqual(stored.progress, stored.decisions)
+
+    def test_work_change_counts_only_against_earlier_work(self) -> None:
+        root = SessionIdentity(source=SessionSource.CODEX, native_id="root")
+        self.add(IntentEvidence(session=root, text="Hide deal archive tools"))
+        prepared = self.prepared()
+        label = prepared.citations.label(prepared.latest_request_source)
+
+        def response(work: str) -> dict[str, object]:
+            statement = {"text": work, "sources": [label]}
+            return {
+                "work": statement,
+                "work_changed": True,
+                "intent": statement,
+                "decisions": [],
+                "progress": [],
+            }
+
+        first = validate(response("Hide deal archive tools"), prepared)
+        self.assertFalse(prepared.has_earlier_work)
+        self.assertFalse(first.work_changed)
+        self.memory.save_narrative(first)
+        self.add(IntentEvidence(session=root, text="Give Copilot deal update"))
+        prepared = self.prepared()
+        payload = json.loads(prepared.request["messages"][0]["content"])
+        self.assertEqual(
+            payload["earlier_context"][0],
+            {
+                "category": "work",
+                "text": "Hide deal archive tools",
+                "sources": [prepared.citations.label(require(first.work).sources[0])],
+            },
+        )
+        self.assertTrue(prepared.has_earlier_work)
+        label = prepared.citations.label(prepared.latest_request_source)
+        changed = validate(response("Give Copilot deal update"), prepared)
+        self.assertTrue(changed.work_changed)
+        self.assertEqual(require(changed.work).text, "Give Copilot deal update")
 
     def test_validation_rejects_unknown_sources_and_stale_intent(self) -> None:
         self.add(
@@ -903,6 +951,8 @@ class StoryTests(unittest.TestCase):
             ):
                 validate(
                     {
+                        "work": {"text": "Improve parser", "sources": refs},
+                        "work_changed": False,
                         "intent": {"text": "Improve parser", "sources": refs},
                         "decisions": [],
                         "progress": [],
@@ -912,6 +962,13 @@ class StoryTests(unittest.TestCase):
             self.assertEqual(raised.exception.issue, issue)
         narrative = validate(
             {
+                "work": {
+                    "text": "Improve parser",
+                    "sources": [
+                        prepared.citations.label(prepared.latest_request_source)
+                    ],
+                },
+                "work_changed": False,
                 "intent": {
                     "text": "Improve parser",
                     "sources": [
@@ -1001,6 +1058,13 @@ class StoryTests(unittest.TestCase):
         self.assertIn("execution", reports[0])
         narrative = validate(
             {
+                "work": {
+                    "text": "Check parser",
+                    "sources": [
+                        prepared.citations.label(prepared.latest_request_source)
+                    ],
+                },
+                "work_changed": False,
                 "intent": {
                     "text": "Check parser",
                     "sources": [

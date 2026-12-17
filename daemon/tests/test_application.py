@@ -2567,6 +2567,8 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
             source = next(item for item in evidence if item.get("text") == reported)
             self.assertNotIn("native_id", json.dumps(payload))
             return {
+                "work": {"text": intent["text"], "sources": [latest]},
+                "work_changed": False,
                 "intent": {"text": intent["text"], "sources": [latest]},
                 "decisions": [],
                 "progress": [{"text": reported, "sources": [source["id"]]}],
@@ -2834,6 +2836,8 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
             latest = payload["current_work"]["latest_request_source"]
             intent = next(item for item in evidence if item["id"] == latest)
             return {
+                "work": {"text": intent["text"], "sources": [latest]},
+                "work_changed": False,
                 "intent": {"text": intent["text"], "sources": [latest]},
                 "decisions": [],
                 "progress": [{"text": completed, "sources": [later["id"]]}],

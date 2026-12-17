@@ -169,6 +169,8 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         async def handler(request: httpx.Request) -> httpx.Response:
             body = json.loads(request.content)
             story = body["output_config"]["format"]["schema"]["required"] == [
+                "work",
+                "work_changed",
                 "intent",
                 "decisions",
                 "progress",

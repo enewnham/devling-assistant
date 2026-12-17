@@ -148,6 +148,8 @@ class Daemon:
                 if config.naming is not None
                 else None
             )
+            if self.naming is not None:
+                cognition.work_changed = self.naming.mark_work_changed
             repositories = RepositoryTracker(
                 self.repository_observed,
                 local_interval=config.repository_refresh_seconds,

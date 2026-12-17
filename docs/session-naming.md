@@ -13,23 +13,27 @@ Naming is disabled by default. Enable it with a `naming` block in
 ```
 
 Devling names a top-level conversation in zmx on its first recorded intent.
-It sends up to 4,000 characters of that cleaned user prose, the last three
-other user prompts (600 characters each), and the available child ticket and
-PR subjects to the configured model. The PR subjects cover every observed PR
-the conversation's requests pointed at, and the rest of each PR's stack. The
+It sends up to 4,000 characters of that cleaned user prose, the work statement
+from the conversation's latest story, and the available child ticket and PR
+subjects to the configured model. The PR subjects cover every observed PR the
+conversation's requests pointed at, and the rest of each PR's stack. The
 notification redactor runs before generation. The model receives no separate
 directory or branch.
 
 ## Renaming
 
-Devling renames a conversation when its work drifts. On each later user
-request it compares the conversation's observed PRs, stacks included, with
-the PRs it saw at the last naming. A PR it had not seen marks the conversation
-for renaming. Devling then renames on the first request at least 30 minutes
-after the last attempt. The model receives the current name and keeps it when
-it still fits. Devling then sends nothing. A drift rename carries `replaces`
-with the name Devling last delivered. A receiver that finds another title
-there keeps that title. The PR baseline resets when the daemon restarts.
+Devling renames a conversation when its story says the work changed. Each
+story update keeps a `work` statement: the overall task the conversation
+serves, which follow-ups, reviews, commits and side discussions leave alone.
+The story model sets `work_changed` when the developer moves to different work
+or changes what the work covers, measured against the earlier work statement.
+A story without an earlier work statement cannot mark a change.
+
+A change renames the conversation at once when Devling knows its zmx session,
+or on its next request otherwise, at least 30 minutes after the last attempt.
+The model receives the current name and keeps it when it still fits. Devling
+then sends nothing. A drift rename carries `replaces` with the name Devling
+last delivered. A receiver that finds another title there keeps that title.
 
 Ask for a fresh name with `bin/pet-notify rename --harness <harness>
 --session <thread> --zmx <zmx-session> --request-id <id>`. The request runs the

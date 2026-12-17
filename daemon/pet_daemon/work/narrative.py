@@ -28,6 +28,8 @@ class WorkNarrative(BaseModel):
     subject_id: SessionIdentity
     revision: str
     context_revision: str = ""
+    work: NarrativeStatement | None = None
+    work_changed: bool = False
     intent: NarrativeStatement
     decisions: tuple[NarrativeStatement, ...] = ()
     progress: tuple[NarrativeStatement, ...] = ()

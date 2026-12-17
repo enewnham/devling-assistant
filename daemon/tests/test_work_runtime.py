@@ -100,6 +100,8 @@ class WorkRuntimeTests(unittest.IsolatedAsyncioTestCase):
         async def handler(request: httpx.Request) -> httpx.Response:
             body = json.loads(request.content)
             if body["output_config"]["format"]["schema"]["required"] == [
+                "work",
+                "work_changed",
                 "intent",
                 "decisions",
                 "progress",

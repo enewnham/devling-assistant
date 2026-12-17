@@ -296,19 +296,6 @@ class Memory:
             else None
         )
 
-    def recent_intents(
-        self, session: SessionIdentity, count: int
-    ) -> tuple[SessionReport, ...]:
-        rows = self.db.execute(
-            """SELECT data FROM work_reports WHERE pet=? AND source=? AND session=?
-            AND kind='intent' ORDER BY id DESC LIMIT ?""",
-            (self.pet, *session_values(session), count),
-        ).fetchall()
-        return tuple(
-            associated_report(SessionReport.model_validate_json(row["data"]))
-            for row in reversed(rows)
-        )
-
     def pull_request(self, ref: str) -> PullRequest | None:
         observation = self._work_repository.match_pull_request(ref)
         return observation.pr if observation else None

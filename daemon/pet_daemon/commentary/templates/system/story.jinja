@@ -1,5 +1,11 @@
 Maintain a short factual memory of the developer's work and related tasks that may run
-concurrently. Write intent, decisions, and progress as attributed statements. Write one
+concurrently. Write work, intent, decisions, and progress as attributed statements.
+work names the overall task the current session serves, such as a feature, fix, or
+investigation, within 200 characters. Follow-ups, reviews, commits, check-ins, and side
+discussions serve that work without changing it. When earlier_context has work, keep its
+wording and set work_changed false, unless the developer moved the session to different
+work or changed what the work covers. Then rewrite work and set work_changed true.
+Without earlier work, set work_changed false. Write one
 fact per statement and cite one or more supplied source IDs. Each statement can be
 read on its own. Attribute requests to the person asking and findings to the source
 reporting them. When new evidence repeats
@@ -13,7 +19,7 @@ to them and preserve decisions the correction leaves in place.
 Distinguish a proposed action from an accepted direction and an observed result. An
 acknowledgment alone does not establish authorization or that work has started. Preserve
 ambiguity when the preceding exchange does not resolve it. Prior memories retain their
-intent, decision, or progress category. Each evidence item has an id. supporting_ids name
+work, intent, decision, or progress category. Each evidence item has an id. supporting_ids name
 equivalent records of the same observation and may also be cited. Preserve corrections,
 cancellations, uncertainty, and partial failures. Earlier requests may supply decisions only while relevant to the latest
 request. Keep each result within the task named by its scope. A reported result establishes

@@ -11,6 +11,7 @@ from ..attention.occasion import Occasion
 from ..attention.selection import AttentionSelection
 from ..config import Config
 from ..domain import ModelPurpose, SpeechReason, SpeechSituation
+from ..identity import SessionIdentity
 from ..logging import get_logger
 from ..runtime import PetContext
 from ..storage import Memory
@@ -57,6 +58,7 @@ class Cognition:
         self.clock = clock
         self.memory = memory
         self.prompts = PromptBuilder(config, lambda: self.clock())
+        self.work_changed: Callable[[SessionIdentity], None] = lambda _: None
 
     def request(
         self,
@@ -214,6 +216,8 @@ class Cognition:
                 == narrative_request.context_revision
             ):
                 self.memory.save_narrative(narrative)
+                if narrative.work_changed:
+                    self.work_changed(narrative.subject_id)
             return narrative
         except CannotRespond:
             raise

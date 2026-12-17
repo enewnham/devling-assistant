@@ -44,10 +44,13 @@ class WorkNarrativeRequest(BaseModel):
     request: ModelRequest
     latest_request_source: str
     citations: Citations
+    has_earlier_work: bool = False
 
 
 class StoryResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    work: NarrativeStatement
+    work_changed: bool
     intent: NarrativeStatement
     decisions: tuple[NarrativeStatement, ...]
     progress: tuple[NarrativeStatement, ...]
@@ -320,6 +323,7 @@ def _retain_sources(
         tuple(
             ref
             for value in (
+                *((previous.work,) if previous.work else ()),
                 previous.intent,
                 *previous.decisions,
                 *reversed(previous.progress),
@@ -417,6 +421,7 @@ def _story_context(
     if previous is None:
         return context
     statements = (
+        *((("work", previous.work),) if previous.work else ()),
         ("intent", previous.intent),
         *(("decision", value) for value in previous.decisions),
         *(("progress", value) for value in previous.progress),
@@ -528,6 +533,7 @@ def prepare(
         request=request,
         citations=citations,
         latest_request_source=collector.latest_request_source,
+        has_earlier_work=any(item.category == "work" for item in context.earlier),
     )
 
 
@@ -547,6 +553,7 @@ def validate(raw: dict[str, object], request: WorkNarrativeRequest) -> WorkNarra
 
     response = response.model_copy(
         update={
+            "work": resolve(response.work),
             "intent": resolve(response.intent),
             "decisions": tuple(resolve(statement) for statement in response.decisions),
             "progress": tuple(resolve(statement) for statement in response.progress),
@@ -563,6 +570,8 @@ def validate(raw: dict[str, object], request: WorkNarrativeRequest) -> WorkNarra
         subject_id=request.subject_id,
         revision=request.revision,
         context_revision=request.context_revision,
+        work=response.work,
+        work_changed=response.work_changed and request.has_earlier_work,
         intent=response.intent,
         decisions=response.decisions,
         progress=response.progress,
