@@ -13,17 +13,6 @@ final class DesktopAlerts: NSObject, UNUserNotificationCenterDelegate {
         center.delegate = self
     }
 
-    private var nextCheck: TimeInterval = 0
-
-    func reportAvailability(at now: TimeInterval) {
-        guard now >= nextCheck else { return }
-        nextCheck = now + 5
-        center.getNotificationSettings { [weak self] settings in
-            guard settings.authorizationStatus == .authorized, settings.alertSetting == .enabled else { return }
-            DispatchQueue.main.async { self?.sender.send(["kind": "desktop_ready"]) }
-        }
-    }
-
     func receive(_ alert: DesktopAlert) {
         if alert.remove {
             guard latest[alert.session] == alert.id || latest[alert.session] == nil else { return }

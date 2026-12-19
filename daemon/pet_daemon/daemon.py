@@ -352,9 +352,6 @@ class Daemon:
                         }
                     }
                 )
-        elif packet.get("kind") == "desktop_ready":
-            if self.desktop:
-                self.desktop.ready()
         elif packet.get("kind") == "desktop":
             if self.desktop:
                 self.desktop.receive(packet)

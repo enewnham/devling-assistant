@@ -126,16 +126,6 @@ class Desktop:
         self.emit = emit
         self.active: dict[SessionIdentity, Alert] = {}
         self.tasks: set[asyncio.Task[None]] = set()
-        self.heartbeat: asyncio.Task[None] | None = None
-
-    def ready(self) -> None:
-        if not self.heartbeat or self.heartbeat.done():
-            self.heartbeat = asyncio.create_task(self.advertise())
-            self.tasks.add(self.heartbeat)
-            self.heartbeat.add_done_callback(self.tasks.discard)
-
-    async def advertise(self) -> None:
-        await self.resolver.ask(operation="desktop_ready")
 
     def ingest(self, hook: HookEvent, session: AgentSession) -> None:
         if hook.parent or session.parent:

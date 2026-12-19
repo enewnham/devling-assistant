@@ -26,9 +26,6 @@ command handles these JSON-lines operations.
   return while the question is still on screen.
 - `focus` revalidates the captured conversation and terminal instance, then
   focuses the matching session. Return `{}`. Never reopen a missing session.
-- `desktop_ready` carries no arguments and returns `{}`. It signals availability
-  every five seconds while macOS alerts are authorized. Let terminal alerts
-  through when the signal expires.
 
 Both desktop checks and focus requests include the following fields.
 

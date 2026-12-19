@@ -242,7 +242,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !systemSleeping || force else { return }
         guard let panel = panel else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        alerts?.reportAvailability(at: now)
         let pointer = NSEvent.mouseLocation
         let bounds = screenBounds
         let petFrame = view?.petFrameInScreen ?? panel.frame
