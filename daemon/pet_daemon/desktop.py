@@ -90,6 +90,19 @@ class Alert:
     posted: bool = False
     status: str = ""
 
+    @property
+    def is_prompt(self) -> bool:
+        return self.kind in ("permission", "question")
+
+    def target(self) -> dict[str, str]:
+        return {
+            "harness": self.hook.source,
+            "session": self.hook.session,
+            "terminal": self.hook.terminal or "",
+            "session_id": self.binding.session_id,
+            "instance_id": self.binding.instance_id,
+        }
+
     def packet(
         self,
         title: str = "",
@@ -125,6 +138,7 @@ class Desktop:
         self.request = request
         self.emit = emit
         self.active: dict[SessionIdentity, Alert] = {}
+        self.results: dict[str, tuple[str, dict[str, str]]] = {}
         self.tasks: set[asyncio.Task[None]] = set()
 
     def ingest(self, hook: HookEvent, session: AgentSession) -> None:
@@ -142,7 +156,7 @@ class Desktop:
             ):
                 return
             resumed = (
-                old.kind in ("permission", "question")
+                old.is_prompt
                 and old.hook.tool_name != "request_user_input_async"
                 and hook.event in ("tool_start", "tool_done", "tool_error", "progress")
                 and (not old.hook.call or hook.call == old.hook.call)
@@ -167,7 +181,7 @@ class Desktop:
     def clear(self, key: SessionIdentity, alert: Alert) -> None:
         if self.active.get(key) is alert:
             del self.active[key]
-            if alert.posted:
+            if alert.posted and alert.is_prompt:
                 self.emit(alert.packet(remove=True))
 
     async def check(self, alert: Alert) -> str | None:
@@ -181,11 +195,7 @@ class Desktop:
         hook = alert.hook
         return await self.resolver.ask(
             operation=operation,
-            harness=hook.source,
-            session=hook.session,
-            terminal=hook.terminal or "",
-            session_id=alert.binding.session_id,
-            instance_id=alert.binding.instance_id,
+            **alert.target(),
             captured=str(hook.capture_at or 0),
             event=alert.kind,
             tool=hook.tool_name or "",
@@ -252,16 +262,19 @@ class Desktop:
 
     async def watch(self, key: SessionIdentity, alert: Alert) -> None:
         try:
-            await asyncio.sleep(5 if alert.kind in ("permission", "question") else 0.25)
+            await asyncio.sleep(5 if alert.is_prompt else 0.25)
             if not await self.check(alert):
                 return
             summary = await self.summarize(alert)
             title = await self.check(alert)
             if not title or not await self.deliver(alert, title, summary):
                 return
+            if not alert.is_prompt:
+                return
             while True:
                 await asyncio.sleep(3)
-                if not await self.check(alert):
+                reply = await self.lookup(alert, "pending")
+                if not reply.error and not reply.title:
                     return
         except Exception:
             log.exception("desktop.watch_failed", identity=alert.id)
@@ -269,20 +282,36 @@ class Desktop:
             self.clear(key, alert)
 
     def receive(self, packet: Mapping[str, object]) -> None:
+        identity = packet.get("id")
+        status = packet.get("status")
+        if status == "activated":
+            for result_id, target in self.results.values():
+                if result_id == identity:
+                    self.open_tab(target)
+                    return
         for alert in self.active.values():
-            if alert.id != packet.get("id"):
+            if alert.id != identity:
                 continue
-            alert.status = str(packet.get("status"))
-            if alert.status == "activated":
-                task = asyncio.create_task(self.focus(alert))
-                self.tasks.add(task)
-                task.add_done_callback(self.tasks.discard)
-            else:
-                alert.receipt.set()
+            if status == "activated":
+                self.open_tab(alert.target())
+                return
+            if status == "accepted":
+                session = alert.binding.session_id
+                if alert.is_prompt:
+                    self.results.pop(session, None)
+                else:
+                    self.results[session] = (alert.id, alert.target())
+            alert.status = str(status)
+            alert.receipt.set()
             return
 
-    async def focus(self, alert: Alert) -> None:
-        await self.lookup(alert, "focus")
+    def open_tab(self, target: dict[str, str]) -> None:
+        task = asyncio.create_task(self.focus(target))
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+
+    async def focus(self, target: dict[str, str]) -> None:
+        await self.resolver.ask(operation="focus", **target)
 
     async def close(self) -> None:
         for task in self.tasks:

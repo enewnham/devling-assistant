@@ -24,10 +24,11 @@ command handles these JSON-lines operations.
   uniquely verified session. Return `{}` to skip or withdraw it. Check whether
   permissions and questions are still pending. Asynchronous question tools can
   return while the question is still on screen.
+- `pending` checks an existing prompt like `desktop` but ignores whether the tab has been seen.
 - `focus` revalidates the captured conversation and terminal instance, then
   focuses the matching session. Return `{}`. Never reopen a missing session.
 
-Both desktop checks and focus requests include the following fields.
+Desktop checks include the following fields. Focus uses only the harness, session, terminal and both binding IDs.
 
 ```json
 {"operation":"desktop","harness":"claude","session":"thread","terminal":"tab","session_id":"stable-id","instance_id":"terminal-incarnation","captured":"1797712584.25","event":"completion","tool":""}

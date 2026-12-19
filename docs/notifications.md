@@ -37,8 +37,9 @@ configured model for a short summary. A three-second timeout or unavailable
 summary gives you a plain preview. Redaction cannot catch every secret. Check
 your macOS notification preview settings before sharing your screen.
 
-Each session has one current alert. Visiting the tab or resuming work clears
-it. Desktop alerts live in memory and use a separate delivery receipt from
+Each session has one current alert. Results stay in Notification Center until
+dismissed or replaced, even when you visit the tab. Devling withdraws resolved
+questions and permissions. macOS controls how long a banner stays on screen. Desktop alerts live in memory and use a separate delivery receipt from
 speech. They do not use the command outbox or its debounce interval.
 
 ## Command notifications

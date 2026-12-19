@@ -53,16 +53,17 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
     async def drain(self) -> None:
         await asyncio.gather(*self.desktop.tasks, return_exceptions=True)
 
-    async def test_summary_then_seen(self) -> None:
+    async def test_result_survives_next_intent(self) -> None:
         self.desktop.ingest(self.hook(), self.session)
         self.desktop.ingest(self.hook(), self.session)
         await self.drain()
-        posted, removed = self.sent
+        self.desktop.ingest(self.hook("intent"), self.session)
+        (posted,) = self.sent
         self.assertEqual(posted["body"], "May I publish the repo?")
         self.assertEqual(posted["title"], "Caliper · Needs your input")
         self.assertEqual(posted["sound"], "Ping")
-        self.assertTrue(removed["remove"])
-        self.assertEqual(removed["id"], posted["id"])
+        self.assertFalse(posted["remove"])
+        self.assertEqual(self.lookup.await_count, 2)
 
     async def test_timeout(self) -> None:
         self.client.complete.side_effect = TimeoutError
@@ -101,6 +102,8 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         await self.drain()
         self.assertEqual(self.sent[0]["body"], "Which one?")
         self.assertEqual(self.sent[0]["sound"], "Tink")
+        self.assertTrue(self.sent[1]["remove"])
+        self.assertEqual(self.lookup.call_args.kwargs["operation"], "pending")
         self.client.complete.assert_not_called()
 
     async def test_rejected_delivery_retries_same_request(self) -> None:
@@ -119,9 +122,8 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         self.desktop.emit = Mock(side_effect=acknowledge)
         self.desktop.ingest(self.hook(), self.session)
         await self.drain()
-        first, retry, clear = self.sent
+        first, retry = self.sent
         self.assertEqual(first, retry)
-        self.assertTrue(clear["remove"])
 
     async def test_new_turn_supersedes_summary(self) -> None:
         started = asyncio.Event()
@@ -141,7 +143,6 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         self.lookup.side_effect = [
             Reply(title="Release"),
             Reply(title="Release"),
-            Reply(),
         ] * 3
         for source in ("claude", "codex", "grok"):
             packet = update(
@@ -159,33 +160,14 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
             await self.drain()
         self.assertEqual(len({a["id"] for a in self.sent if not a["remove"]}), 3)
 
-    async def test_dispatch_click_only_for_active_alert(self) -> None:
-        focused = asyncio.Event()
-
-        async def respond(**fields: str) -> Reply:
-            if fields["operation"] == "focus":
-                self.assertEqual(fields["instance_id"], "instance")
-                focused.set()
-                return Reply()
-            if self.sent:
-                await focused.wait()
-                return Reply()
-            return Reply(title="Caliper")
-
-        self.lookup.side_effect = respond
-
-        def click(packet: dict[str, dict[str, object]]) -> bool:
-            self.emit(packet)
-            if not packet["desktop"]["remove"]:
-                self.desktop.receive(
-                    {"id": packet["desktop"]["id"], "status": "activated"}
-                )
-            return True
-
-        self.desktop.emit = Mock(side_effect=click)
+    async def test_click_after_next_intent(self) -> None:
         self.desktop.ingest(self.hook(), self.session)
-        await asyncio.wait_for(self.drain(), 2)
-        self.assertTrue(focused.is_set())
+        await self.drain()
+        self.desktop.ingest(self.hook("intent"), self.session)
+        self.desktop.receive({"id": self.sent[0]["id"], "status": "activated"})
+        await self.drain()
+        self.assertEqual(self.lookup.call_args.kwargs["operation"], "focus")
+        self.assertEqual(self.lookup.call_args.kwargs["instance_id"], "instance")
 
     async def test_transient_lookup_failure_preserves_binding(self) -> None:
         self.lookup.side_effect = [
