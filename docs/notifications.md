@@ -1,6 +1,49 @@
-# Command notifications
+# Desktop notifications
 
-Notifications are disabled by default. Add an optional `notify` block to
+Devling can show a macOS banner for unseen turns and unresolved prompts. A click
+returns to the session through a [session integration](session-contract.md#desktop-routing)
+that supports desktop routing. Command notifications work independently.
+
+1. Configure your sprite pack and session integration in `pet.config.json`.
+2. Run `make build`. The app uses the pack’s waiting or idle frame as its icon.
+   To sign with your own macOS identity, run
+   `DEVLING_SIGN_IDENTITY="<identity>" make build`. The build remembers the
+   identity under `overlay/.build` until you clean it. Without one it signs locally.
+3. Set `overlay_binary` to `overlay/.build/Devling.app/Contents/MacOS/Devling`.
+   Start Devling or run `make restart-agent` for a running LaunchAgent.
+4. Run `bin/pet-notify test --sound Ping` and allow alerts and sounds when macOS
+   asks. This preview works without desktop routing. Try `Glass`, `Tink`, `Pop`
+   or `silent` with the same command. macOS handles alert output and Focus.
+5. Add the following block to your configuration and restart the daemon.
+
+```json
+{
+  "desktop_notifications": {
+    "completion": "Ping",
+    "error": "Glass",
+    "permission": "Tink",
+    "question": "Tink"
+  }
+}
+```
+
+An empty object selects these defaults. Omit the block to turn off automatic
+desktop alerts. Test each harness in a background tab before filtering its own
+alerts. Only events reported by the harness and linked to a session qualify.
+
+The daemon checks pending permissions and questions after five seconds. For
+completions and failures it sends the redacted request excerpt and reply to the
+configured model for a short summary. A three-second timeout or unavailable
+summary gives you a plain preview. Redaction cannot catch every secret. Check
+your macOS notification preview settings before sharing your screen.
+
+Each session has one current alert. Visiting the tab or resuming work clears
+it. Desktop alerts live in memory and use a separate delivery receipt from
+speech. They do not use the command outbox or its debounce interval.
+
+## Command notifications
+
+Command notifications are disabled by default. Add an optional `notify` block to
 `pet.config.json` to run a local command for selected agent events:
 
 ```json

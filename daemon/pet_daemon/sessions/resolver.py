@@ -36,6 +36,7 @@ class LiveSession(Facts):
 
 
 class Reply(Facts):
+    title: str | None = None
     sessions: tuple[LiveSession, ...] = ()
     error: str | None = None
 
@@ -68,7 +69,11 @@ class Resolver:
                         log.warning("sessions.unavailable")
                     return reply
             except (OSError, ValueError) as error:
-                log.warning("sessions.failed", error=type(error).__name__)
+                log.warning(
+                    "sessions.failed",
+                    operation=fields["operation"],
+                    error=type(error).__name__,
+                )
                 await self.close()
                 return Reply(error="unavailable")
             except asyncio.CancelledError:

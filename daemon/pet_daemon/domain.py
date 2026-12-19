@@ -139,6 +139,7 @@ class RepeatMethod(StrEnum):
 class ModelPurpose(StrEnum):
     STORY = "story"
     NAME = "name"
+    DESKTOP = "desktop"
 
 
 class ArtifactKind(StrEnum):

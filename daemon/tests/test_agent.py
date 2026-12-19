@@ -54,7 +54,7 @@ def agent(tmp_path: Path) -> dict[str, Any]:
         ".env",
         "pet.config.json",
         "daemon/.venv/bin/python",
-        "overlay/.build/pet-overlay",
+        "overlay/.build/Devling.app/Contents/MacOS/Devling",
     ):
         path = checkout / relative
         path.parent.mkdir(parents=True, exist_ok=True)

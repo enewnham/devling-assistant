@@ -60,6 +60,10 @@ def main() -> None:
     parser.add_argument("--tool")
     parser.add_argument("--exit-code", type=int)
     commands = parser.add_subparsers(dest="command")
+    test = commands.add_parser("test", help="preview a desktop notification")
+    test.add_argument(
+        "--sound", choices=("Ping", "Glass", "Tink", "Pop", "silent"), default="Ping"
+    )
     commands.add_parser(
         "clear-memory",
         help="clear the running pet's saved knowledge and tracked sessions",
@@ -83,7 +87,9 @@ def main() -> None:
     speech.add_argument("--ttl", type=bubble_seconds)
     args = parser.parse_args()
     payload: dict[str, object]
-    if args.command == "clear-memory":
+    if args.command == "test":
+        payload = {"kind": "desktop_test", "sound": args.sound}
+    elif args.command == "clear-memory":
         payload = {"kind": "clear_memory"}
     elif args.command == "clear-speech":
         payload = {"kind": "clear_speech"}
@@ -134,7 +140,7 @@ def main() -> None:
         if owner:
             payload["owner"] = owner.identity_packet()
     sent = send(payload)
-    if args.command in ("clear-memory", "clear-speech", "rename") and not sent:
+    if args.command in ("clear-memory", "clear-speech", "rename", "test") and not sent:
         parser.exit(1, f"pet-notify: could not send {args.command} to the pet daemon\n")
 
 

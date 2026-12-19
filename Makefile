@@ -18,6 +18,7 @@ build:
 	# Replace the executable's inode to preserve macOS signature validation.
 	install -m 755 "$$(CI=true xcrun swift build --package-path overlay -c release $(SWIFT_FLAGS) --show-bin-path)/pet-overlay" overlay/.build/pet-overlay.tmp
 	mv -f overlay/.build/pet-overlay.tmp overlay/.build/pet-overlay
+	python3 scripts/bundle-overlay.py
 
 importer: overlay/.build/debug/AssetImporter
 

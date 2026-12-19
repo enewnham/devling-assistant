@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panel: NSPanel?
     private var view: PetView?
     private var server: SocketServer?
+    private var alerts: DesktopAlerts?
     private var sender: SocketSender?
     private var conversation: ConversationController?
     private var signals: [DispatchSourceSignal] = []
@@ -61,6 +62,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let view = try PetView(model: model, assets: options.assets)
             self.view = view
             sender = try SocketSender(path: options.daemonSocket)
+            if Bundle.main.bundleIdentifier == "dev.devling.overlay", let sender {
+                alerts = DesktopAlerts(sender: sender)
+            }
             server = try SocketServer(path: options.socket) { [weak self] event in self?.receive(event) }
             let window = makePanel(view: view)
             panel = window
@@ -173,6 +177,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func receive(_ event: PetEvent) {
+        if let alert = event.desktop {
+            alerts?.receive(alert)
+            return
+        }
         let acceptsSpeech = conversation?.receive(event) ?? false
         if let deliveryID = model.apply(event, acceptsSpeech: acceptsSpeech) {
             sender?.send(["kind": "renderer", "event": "speech_accepted", "delivery_id": deliveryID])
@@ -234,6 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !systemSleeping || force else { return }
         guard let panel = panel else { return }
         let now = ProcessInfo.processInfo.systemUptime
+        alerts?.reportAvailability(at: now)
         let pointer = NSEvent.mouseLocation
         let bounds = screenBounds
         let petFrame = view?.petFrameInScreen ?? panel.frame

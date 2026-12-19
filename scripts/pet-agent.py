@@ -21,7 +21,7 @@ def install(domain: str, service: str, plist: Path) -> None:
         ".env",
         "pet.config.json",
         "daemon/.venv/bin/python",
-        "overlay/.build/pet-overlay",
+        "overlay/.build/Devling.app/Contents/MacOS/Devling",
     ):
         path = ROOT / relative
         if not path.is_file():

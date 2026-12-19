@@ -13,6 +13,7 @@ from pydantic import (
     model_validator,
 )
 
+from .desktop import DesktopConfig
 from .notifications import NotifyConfig
 from .sessions.naming import NamingConfig
 from .sessions.resolver import SessionConfig
@@ -154,7 +155,7 @@ class Config(BaseModel):
     persona_examples: PersonaExamples | None = None
     log_file: Path = Path("logs/pet-daemon.jsonl")
     memory_file: Path = Path("state/pet-memory.sqlite3")
-    overlay_binary: Path = Path("overlay/.build/pet-overlay")
+    overlay_binary: Path = Path("overlay/.build/Devling.app/Contents/MacOS/Devling")
     daemon_socket: str = "/tmp/pet-daemon.sock"
     overlay_socket: str = "/tmp/pet.sock"
     model: str = "claude-haiku-5-5"
@@ -174,6 +175,7 @@ class Config(BaseModel):
     completed_retention_seconds: Positive = 7200
     max_tokens: PositiveInt = 512
     behavior: BehaviorConfig = Field(default_factory=BehaviorConfig)
+    desktop_notifications: DesktopConfig | None = None
     notify: NotifyConfig | None = None
     sessions: SessionConfig | None = None
     naming: NamingConfig | None = None
@@ -212,6 +214,12 @@ class Config(BaseModel):
         if not value or "\0" in value or len(value.encode()) >= 104:
             raise ValueError("Socket paths must fit the macOS UNIX socket address")
         return value
+
+    @model_validator(mode="after")
+    def desktop_resolver(self) -> Self:
+        if self.desktop_notifications and not self.sessions:
+            raise ValueError("Desktop notifications require sessions.command")
+        return self
 
     @model_validator(mode="after")
     def distinct_sockets(self) -> Self:

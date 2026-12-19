@@ -21,7 +21,17 @@ public struct MotionCommand: Decodable {
     enum CodingKeys: String, CodingKey { case x, y, seconds; case commandID = "command_id" }
 }
 
+public struct DesktopAlert: Decodable {
+    public let id: String
+    public let session: String
+    public let title: String
+    public let body: String
+    public let sound: String
+    public let remove: Bool
+}
+
 public struct PetEvent: Decodable {
+    public let desktop: DesktopAlert?
     public let state: PetState?
     public let text: String?
     public let ttl: Double?
@@ -33,7 +43,7 @@ public struct PetEvent: Decodable {
     public let conversation: Conversation?
     public let dismissConversation: Bool?
     enum CodingKeys: String, CodingKey {
-        case state, text, ttl, animation, motion, sleeping, conversation
+        case desktop, state, text, ttl, animation, motion, sleeping, conversation
         case dismissConversation = "dismiss_conversation"
         case stopMotion = "stop_motion"
         case deliveryID = "delivery_id"
@@ -41,7 +51,7 @@ public struct PetEvent: Decodable {
 
     public static func decode(_ data: Data) throws -> PetEvent {
         let event = try JSONDecoder().decode(PetEvent.self, from: data)
-        guard event.state != nil || event.text != nil || event.animation != nil || event.motion != nil || event.stopMotion == true || event.sleeping != nil || event.conversation != nil || event.dismissConversation == true else {
+        guard event.desktop != nil || event.state != nil || event.text != nil || event.animation != nil || event.motion != nil || event.stopMotion == true || event.sleeping != nil || event.conversation != nil || event.dismissConversation == true else {
             throw EventError.invalid
         }
         try event.conversation?.validate()

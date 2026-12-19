@@ -420,7 +420,7 @@ class Application:
 
     def ingest(self, observation: HookEvent | RepositoryObservation) -> None:
         if isinstance(observation, HookEvent):
-            self._ingest_hook(observation)
+            self.ingest_hook(observation)
             return
         try:
             if self.memory.work.observe(observation):
@@ -429,7 +429,7 @@ class Application:
         except (sqlite3.Error, ValueError) as error:
             log.exception("work.ingest_failed", error=str(error))
 
-    def _ingest_hook(self, hook: HookEvent) -> None:
+    def ingest_hook(self, hook: HookEvent) -> SessionUpdate | None:
         if hook.repo:
             hook.repo = str(Path(hook.repo).resolve())
         previous = self.sessions.by_id.get(
@@ -485,6 +485,8 @@ class Application:
                 self.reconcile_targets()
         except (sqlite3.Error, ValueError) as error:
             log.exception("work.evidence_failed", error=str(error))
+
+        return result
 
     def reconcile_targets(self) -> None:
         if self.reconciling:

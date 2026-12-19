@@ -132,6 +132,18 @@ def execution_result(
     return normalized_event, outcome
 
 
+def question_text(tool_input: Mapping[str, object]) -> str | None:
+    questions = tool_input.get("questions")
+    if not isinstance(questions, list):
+        return excerpt(tool_input.get("question")) or None
+    text = " ".join(
+        string(question.get("question"), question.get("title"))
+        for question in questions
+        if isinstance(question, dict)
+    )
+    return excerpt(text) or None
+
+
 def update(
     source: str, event: str, payload: Mapping[str, object]
 ) -> dict[str, object] | None:
@@ -181,21 +193,14 @@ def update(
     elif normalized == HookEventKind.SUBAGENT_START:
         goal = string(payload.get("description")) or None
     normalized_event, outcome = execution_result(normalized, payload)
-    if normalized == HookEventKind.TOOL_START and tool_name in INPUT_TOOLS:
-        normalized_event = HookEventKind.WAITING
-        waiting_kind = WaitingKind.QUESTION
-        questions = tool_input.get("questions")
-        if isinstance(questions, list):
-            progress = (
-                excerpt(
-                    " ".join(
-                        string(question.get("question"), question.get("title"))
-                        for question in questions
-                        if isinstance(question, dict)
-                    )
-                )
-                or None
-            )
+    if normalized == HookEventKind.TOOL_START and tool_name in (
+        *INPUT_TOOLS,
+        "request_user_input_async",
+    ):
+        if tool_name in INPUT_TOOLS:
+            normalized_event = HookEventKind.WAITING
+            waiting_kind = WaitingKind.QUESTION
+        progress = question_text(tool_input)
     elif event == "PermissionRequest":
         waiting_kind = WaitingKind.PERMISSION_CHECK
     elif (
@@ -215,7 +220,17 @@ def update(
     ):
         reported = string(payload.get("last_assistant_message"))
         progress = reported or None
+    detail = None
+    if event == "StopFailure":
+        detail = excerpt(payload.get("error_details"), payload.get("error"))
+    elif waiting_kind:
+        detail = excerpt(
+            payload.get("message"),
+            payload.get("prompt"),
+            tool_input.get("description"),
+        )
     fields = {
+        "detail": detail or None,
         "terminal": string(
             payload.get("terminal"),
             payload.get("zmx_session"),

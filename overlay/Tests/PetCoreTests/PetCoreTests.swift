@@ -9,6 +9,13 @@ struct PetCoreTests {
         try PetEvent.decode(Data(json.utf8))
     }
 
+    @Test
+    func decodesDesktopAlertWithoutSpeech() throws {
+        let packet = try event(#"{"desktop":{"id":"a","session":"s","title":"Test","body":"Done","sound":"Ping","remove":false}}"#)
+        #expect(packet.desktop?.sound == "Ping")
+        #expect(packet.text == nil)
+    }
+
     @Test(arguments: [
         "{}", #"{"state":"busy"}"#, #"{"state":"idle","ttl":-1}"#,
         #"{"text":false}"#, #"{"animation":{"id":"jump","command_id":1,"repeats":0}}"#,

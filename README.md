@@ -74,6 +74,7 @@ examples/pet-run pytest
 
 - [Session integration](docs/session-contract.md) connects terminal sessions and their work assignments.
 - [Session naming](docs/session-naming.md) gives agent sessions short names. Enable [Linear ticket titles](docs/session-naming.md#current-ticket-titles) to name work from its current scope.
+- [Desktop notifications](docs/notifications.md#desktop-notifications) show unseen agent replies and pending questions in macOS Notification Center.
 - [Command notifications](docs/notifications.md) run a local command on selected agent events.
 - [MCP](docs/mcp.md) gives other agents access to captured work.
 
@@ -82,7 +83,7 @@ examples/pet-run pytest
 Run Make from the repository root. The Python daemon uses [daemon/](daemon/)
 and its own virtual environment in `daemon/.venv`. The Swift package in
 [overlay/](overlay/) builds the overlay and asset importer in `overlay/.build`.
-Set `overlay_binary` in `pet.config.json` to `overlay/.build/pet-overlay`.
+Set `overlay_binary` in `pet.config.json` to `overlay/.build/Devling.app/Contents/MacOS/Devling`.
 
 ```sh
 make setup

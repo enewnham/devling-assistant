@@ -7,6 +7,7 @@ import signal
 import socket
 import stat
 import time
+import uuid
 from collections.abc import Callable, Mapping
 from contextlib import AsyncExitStack, ExitStack
 from typing import Never, cast
@@ -19,6 +20,7 @@ from .behavior.controller import Behavior
 from .behavior.sprites import Pack
 from .commentary import AnthropicModelClient, Cognition
 from .config import Config
+from .desktop import Desktop
 from .domain import ProcessStatus, WaitingKind
 from .logging import get_logger
 from .mcp.sessions import SessionPublisher
@@ -221,6 +223,17 @@ class Daemon:
                 if config.notify is not None
                 else None
             )
+            self.desktop = (
+                Desktop(
+                    config.desktop_notifications,
+                    config.sessions,
+                    cognition.client,
+                    cognition.request,
+                    self.emit,
+                )
+                if config.desktop_notifications and config.sessions
+                else None
+            )
             self._cleanup = AsyncExitStack()
             self._cleanup.callback(memory.close)
             cleanup.pop_all()
@@ -254,6 +267,8 @@ class Daemon:
         self._cleanup.callback(self.sender.close)
         self.sender.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 131072)
         self.sender.setblocking(False)
+        if self.desktop:
+            self._cleanup.push_async_callback(self.desktop.close)
         if self.notifications is not None:
             self.notifications.schedule()
         if self.resolver:
@@ -293,10 +308,13 @@ class Daemon:
             self.sender.sendto(data, self.config.overlay_socket)
             if "delivery_id" in packet:
                 self.wakeup.set()
-            log.debug("renderer.command", detail="payload", packet=packet)
+            if "desktop" not in packet:
+                log.debug("renderer.command", detail="payload", packet=packet)
             return True
         except (OSError, ValueError) as error:
-            log.exception("renderer.delivery_failed", packet=packet, error=str(error))
+            log.exception(
+                "renderer.delivery_failed", fields=list(packet), error=str(error)
+            )
             return False
 
     def receive(self, data: bytes) -> None:
@@ -319,6 +337,30 @@ class Daemon:
                     self.hooks.put_nowait(hook)
                 else:
                     self.ingest_hook(hook)
+        elif packet.get("kind") == "desktop_test":
+            sound = packet.get("sound")
+            if sound in ("Ping", "Glass", "Tink", "Pop", "silent"):
+                self.emit(
+                    {
+                        "desktop": {
+                            "id": uuid.uuid4().hex,
+                            "session": "preview",
+                            "title": f"Caliper · Needs your input · {sound}",
+                            "body": "Can Claude open draft PRs? Who should create the Plotline embed repo?",
+                            "sound": sound,
+                            "remove": False,
+                        }
+                    }
+                )
+        elif packet.get("kind") == "desktop_ready":
+            if self.desktop:
+                self.desktop.ready()
+        elif packet.get("kind") == "desktop":
+            if self.desktop:
+                self.desktop.receive(packet)
+            log.info(
+                "desktop.result", status=packet.get("status"), identity=packet.get("id")
+            )
         elif packet.get("kind") == "rename_session":
             request = RenameRequest.parse(packet)
             if request is None or self.naming is None:
@@ -346,7 +388,9 @@ class Daemon:
                 log.exception("hook.ingestion_failed")
 
     def ingest_hook(self, hook: HookEvent) -> None:
-        self.application.ingest(hook)
+        accepted = self.application.ingest_hook(hook)
+        if accepted and self.desktop:
+            self.desktop.ingest(hook, self.application.sessions.by_id[accepted.session])
         if self.tickets and hook.event == "intent":
             self.tickets.invalidate_targets()
         if self.naming:

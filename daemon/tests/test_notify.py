@@ -70,6 +70,7 @@ class ReceivedPacket(TypedDict, total=False):
     tool: str
     goal: str
     progress: str
+    detail: str
     repo: str
     repository: str
     branch: str
@@ -505,6 +506,7 @@ class NotifyTests(unittest.TestCase):
         )
         packet = self.receive()
         self.assertEqual((packet["event"], packet["outcome"]), ("turn_error", "error"))
+        self.assertEqual(packet["detail"], "API error")
 
     def test_question_tool_outcomes_determine_turn_completion(self) -> None:
         for completion, extra, outcome in (

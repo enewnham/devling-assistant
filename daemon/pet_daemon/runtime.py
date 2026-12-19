@@ -157,6 +157,7 @@ class HookEvent(BaseModel):
     tool: str | None = None
     goal: str | None = None
     progress: str | None = None
+    detail: str | None = None
     repo: str | None = None
     tool_name: str | None = None
     capture_at: float | None = Field(default=None, allow_inf_nan=False)
