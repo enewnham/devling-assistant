@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
 from pet_daemon.cli.hook import update
@@ -11,6 +12,7 @@ from pet_daemon.sessions.tracking import AgentSession
 
 class DesktopTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
+        self.log = self.enterContext(patch("pet_daemon.desktop.log"))
         self.sent: list[dict[str, object]] = []
         self.client = AsyncMock()
         self.client.complete.return_value = {
@@ -31,6 +33,15 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch("pet_daemon.desktop.asyncio.sleep", new=AsyncMock()))
         self.addAsyncCleanup(self.desktop.close)
         self.session = AgentSession(self.hook().subject, 0, 0, goal="Check release")
+
+    def outcome(self, event: str) -> dict[str, Any]:
+        calls = self.log.info.call_args_list
+        (row,) = [call.kwargs for call in calls if call.args == (event,)]
+        self.assertEqual(row["session_id"], "id")
+        self.assertEqual(row["harness"], "codex")
+        self.assertNotIn("Review passed", str(calls))
+        self.assertNotIn("Check release", str(calls))
+        return row
 
     def hook(self, event: str = "turn_done", **fields: object) -> HookEvent:
         return HookEvent.model_validate(
@@ -64,11 +75,17 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(posted["sound"], "Ping")
         self.assertFalse(posted["remove"])
         self.assertEqual(self.lookup.await_count, 2)
+        shown = self.outcome("desktop.shown")
+        self.assertEqual(shown["alert_id"], posted["id"])
+        self.assertEqual(shown["content"], "summary")
+        self.assertNotIn("May I publish", str(self.log.mock_calls))
+        self.log.info.assert_called_once()
 
     async def test_timeout(self) -> None:
         self.client.complete.side_effect = TimeoutError
         self.desktop.ingest(self.hook("turn_error"), self.session)
         await self.drain()
+        self.assertEqual(self.outcome("desktop.shown")["content"], "preview")
         self.assertEqual(self.sent[0]["sound"], "Glass")
         self.assertEqual(self.sent[0]["body"], "Review passed")
 
@@ -77,6 +94,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         self.desktop.ingest(self.hook(), self.session)
         await self.drain()
         self.assertFalse(self.sent)
+        self.assertEqual(self.outcome("desktop.skipped")["reason"], "ineligible")
 
     async def test_answered_permission(self) -> None:
         self.desktop.ingest(
@@ -85,6 +103,31 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         self.desktop.ingest(self.hook("tool_done", call="one"), self.session)
         await self.drain()
         self.assertFalse(self.sent)
+        self.assertEqual(self.outcome("desktop.skipped")["reason"], "tool_done")
+        self.log.info.assert_called_once()
+
+    async def test_permission_withdrawn_when_tool_resumes(self) -> None:
+        polling = asyncio.Event()
+
+        async def lookup(**fields: str) -> Reply:
+            if fields["operation"] == "pending":
+                polling.set()
+                await asyncio.Event().wait()
+            return Reply(title="Caliper")
+
+        self.lookup.side_effect = lookup
+        self.desktop.ingest(
+            self.hook("waiting", waiting_kind="permission", call="one"), self.session
+        )
+        await asyncio.wait_for(polling.wait(), 1)
+        self.desktop.ingest(self.hook("tool_start", call="one"), self.session)
+        await self.drain()
+        withdrawn = self.outcome("desktop.withdrawn")
+        self.assertEqual(withdrawn["reason"], "tool_start")
+        self.assertEqual(
+            withdrawn["alert_id"], self.outcome("desktop.shown")["alert_id"]
+        )
+        self.assertTrue(withdrawn["remove_sent"])
 
     async def test_async_question_survives_return(self) -> None:
         packet = update(
@@ -102,6 +145,17 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         await self.drain()
         self.assertEqual(self.sent[0]["body"], "Which one?")
         self.assertEqual(self.sent[0]["sound"], "Tink")
+        shown = self.outcome("desktop.shown")
+        self.assertEqual(shown["content"], "direct")
+        withdrawn = self.outcome("desktop.withdrawn")
+        self.assertEqual(withdrawn["reason"], "pending_check")
+        self.assertEqual(withdrawn["kind"], "question")
+        self.assertEqual(withdrawn["alert_id"], shown["alert_id"])
+        self.assertEqual(
+            withdrawn["alert_id"], self.lookup.call_args.kwargs["alert_id"]
+        )
+        self.assertGreaterEqual(withdrawn["elapsed_seconds"], 0)
+        self.assertNotIn("Which one?", str(self.log.mock_calls))
         self.assertTrue(self.sent[1]["remove"])
         self.assertEqual(self.lookup.call_args.kwargs["operation"], "pending")
         self.client.complete.assert_not_called()
@@ -180,3 +234,16 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         await self.drain()
         self.assertEqual(self.lookup.call_args_list[0], self.lookup.call_args_list[1])
         self.assertEqual(self.sent[0]["sound"], "Ping")
+
+    async def test_denied_permission_alert_is_never_shown_or_withdrawn(self) -> None:
+        def deny(packet: dict[str, dict[str, object]]) -> bool:
+            self.desktop.receive({"id": packet["desktop"]["id"], "status": "denied"})
+            return True
+
+        self.desktop.emit = Mock(side_effect=deny)
+        self.desktop.ingest(
+            self.hook("waiting", waiting_kind="permission"), self.session
+        )
+        await self.drain()
+        self.assertEqual(self.outcome("desktop.skipped")["reason"], "denied")
+        self.log.info.assert_called_once()

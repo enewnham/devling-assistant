@@ -1,6 +1,7 @@
 """Route accepted turns to the native notification center."""
 
 import asyncio
+import time
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -89,6 +90,17 @@ class Alert:
     task: asyncio.Task[None] | None = None
     posted: bool = False
     status: str = ""
+    shown_at: float | None = None
+    content: Literal["direct", "summary", "preview"] = "direct"
+    reason: str = "shutdown"
+
+    def fields(self) -> dict[str, str]:
+        return {
+            "alert_id": self.id,
+            "session_id": self.binding.session_id,
+            "harness": self.hook.source,
+            "kind": self.kind,
+        }
 
     @property
     def is_prompt(self) -> bool:
@@ -170,7 +182,16 @@ class Desktop:
                 return
             if old.task:
                 old.task.cancel()
+            old.reason = hook.event.value
             self.clear(key, old)
+        if kind and not hook.binding:
+            log.info(
+                "desktop.skipped",
+                kind=kind,
+                harness=hook.source,
+                session=hook.session,
+                reason="missing_binding",
+            )
         if kind and hook.binding:
             alert = Alert(hook.binding, hook, kind, session.generation, session.goal)
             self.active[key] = alert
@@ -181,14 +202,26 @@ class Desktop:
     def clear(self, key: SessionIdentity, alert: Alert) -> None:
         if self.active.get(key) is alert:
             del self.active[key]
+            if alert.shown_at is None:
+                log.info("desktop.skipped", **alert.fields(), reason=alert.reason)
             if alert.posted and alert.is_prompt:
-                self.emit(alert.packet(remove=True))
+                sent = self.emit(alert.packet(remove=True))
+                if alert.shown_at is not None:
+                    log.info(
+                        "desktop.withdrawn",
+                        **alert.fields(),
+                        reason=alert.reason,
+                        remove_sent=sent,
+                        elapsed_seconds=round(time.monotonic() - alert.shown_at, 3),
+                    )
 
     async def check(self, alert: Alert) -> str | None:
         reply = await self.lookup(alert, "desktop")
         if reply.error:
             await asyncio.sleep(0.5)
             reply = await self.lookup(alert, "desktop")
+        if not reply.title:
+            alert.reason = "resolver_unavailable" if reply.error else "ineligible"
         return reply.title
 
     async def lookup(self, alert: Alert, operation: str) -> Reply:
@@ -196,6 +229,7 @@ class Desktop:
         return await self.resolver.ask(
             operation=operation,
             **alert.target(),
+            alert_id=alert.id,
             captured=str(hook.capture_at or 0),
             event=alert.kind,
             tool=hook.tool_name or "",
@@ -228,11 +262,13 @@ class Desktop:
                 )
             summary = Summary.model_validate(result)
             if summary.body.strip():
+                alert.content = "summary"
                 return Summary(
                     body=preview(summary.body), needs_input=summary.needs_input
                 )
         except (APIError, TimeoutError, ValueError) as error:
-            log.info("desktop.preview", reason=type(error).__name__)
+            log.info("desktop.preview", **alert.fields(), reason=type(error).__name__)
+        alert.content = "preview"
         return Summary(body=preview(text), needs_input=False)
 
     async def deliver(self, alert: Alert, title: str, summary: Summary) -> bool:
@@ -255,9 +291,14 @@ class Desktop:
             try:
                 await asyncio.wait_for(alert.receipt.wait(), 2)
             except TimeoutError:
+                alert.reason = "delivery_timeout"
                 continue
+            if alert.status == "accepted":
+                return True
             if alert.status != "failed":
-                return alert.status == "accepted"
+                alert.reason = "denied"
+                return False
+            alert.reason = "delivery_failed"
         return False
 
     async def watch(self, key: SessionIdentity, alert: Alert) -> None:
@@ -275,9 +316,16 @@ class Desktop:
                 await asyncio.sleep(3)
                 reply = await self.lookup(alert, "pending")
                 if not reply.error and not reply.title:
+                    alert.reason = "pending_check"
                     return
-        except Exception:
-            log.exception("desktop.watch_failed", identity=alert.id)
+        except asyncio.CancelledError:
+            alert.reason = "shutdown"
+            raise
+        except Exception as error:  # noqa: BLE001 - Isolate watcher failures without exposing message text.
+            alert.reason = "watch_failed"
+            log.error(
+                "desktop.watch_failed", **alert.fields(), error=type(error).__name__
+            )
         finally:
             self.clear(key, alert)
 
@@ -295,7 +343,9 @@ class Desktop:
             if status == "activated":
                 self.open_tab(alert.target())
                 return
-            if status == "accepted":
+            if status == "accepted" and alert.shown_at is None:
+                alert.shown_at = time.monotonic()
+                log.info("desktop.shown", **alert.fields(), content=alert.content)
                 session = alert.binding.session_id
                 if alert.is_prompt:
                     self.results.pop(session, None)
