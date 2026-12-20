@@ -279,6 +279,27 @@ class NotifyTests(unittest.TestCase):
                 )
                 self.assertIn("Please fix the parser.", packet["goal"])
 
+    def test_rename_sends_conversation_and_request_id(self) -> None:
+        result = self.run_client(
+            "rename",
+            "--harness",
+            "claude",
+            "--session",
+            "thread",
+            "--request-id",
+            "unique",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.receive(),
+            {
+                "kind": "rename_session",
+                "harness": "claude",
+                "session": "thread",
+                "request_id": "unique",
+            },
+        )
+
     def test_clear_memory_sends_command_and_reports_unavailable_daemon(self) -> None:
         result = self.run_client("clear-memory")
         self.assertEqual(result.returncode, 0)
@@ -947,7 +968,7 @@ class NotifyTests(unittest.TestCase):
                 {
                     "session_id": "worker",
                     "tool_use_id": "call",
-                    "tool_name": "run_terminal_command",
+                    "tool_name": "run_command",
                     "tool_response": {"type": "Bash", "exit_code": code},
                 },
             )

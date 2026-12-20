@@ -1,11 +1,52 @@
 import PetCore
 import UserNotifications
 
+struct AlertOwnership {
+    private struct Session: Hashable {
+        let harness: String
+        let session: String
+
+        init(_ alert: DesktopAlert) {
+            harness = alert.harness
+            session = alert.session
+        }
+    }
+
+    private var pending: [Session: String] = [:]
+    private var displayed: [Session: String] = [:]
+
+    func isPending(_ alert: DesktopAlert) -> Bool {
+        pending[Session(alert)] == alert.id
+    }
+
+    func isDisplayed(_ alert: DesktopAlert) -> Bool {
+        displayed[Session(alert)] == alert.id
+    }
+
+    mutating func begin(_ alert: DesktopAlert) {
+        pending[Session(alert)] = alert.id
+    }
+
+    mutating func cancel(_ alert: DesktopAlert) {
+        if isPending(alert) { pending[Session(alert)] = nil }
+    }
+
+    mutating func withdraw(_ alert: DesktopAlert) {
+        cancel(alert)
+        if isDisplayed(alert) { displayed[Session(alert)] = nil }
+    }
+
+    mutating func accept(_ alert: DesktopAlert) -> String? {
+        guard isPending(alert) else { return alert.id }
+        cancel(alert)
+        return displayed.updateValue(alert.id, forKey: Session(alert))
+    }
+}
+
 final class DesktopAlerts: NSObject, UNUserNotificationCenterDelegate {
     private let center = UNUserNotificationCenter.current()
     private let sender: SocketSender
-    private var latest: [String: String] = [:]
-    private var accepted: [String: String] = [:]
+    private var ownership = AlertOwnership()
 
     init(sender: SocketSender) {
         self.sender = sender
@@ -15,25 +56,25 @@ final class DesktopAlerts: NSObject, UNUserNotificationCenterDelegate {
 
     func receive(_ alert: DesktopAlert) {
         if alert.remove {
-            guard latest[alert.session] == alert.id || latest[alert.session] == nil else { return }
-            latest[alert.session] = nil
-            accepted[alert.session] = nil
-            clear(alert.session)
+            ownership.withdraw(alert)
+            clear(alert.id)
             reply(alert.id, "removed")
             return
         }
-        if latest[alert.session] == alert.id {
-            if accepted[alert.session] == alert.id { reply(alert.id, "accepted") }
+        if ownership.isDisplayed(alert) {
+            reply(alert.id, "accepted")
             return
         }
-        latest[alert.session] = alert.id
+        guard !ownership.isPending(alert) else { return }
+        ownership.begin(alert)
         Task { @MainActor in
             do {
                 guard try await center.requestAuthorization(options: [.alert, .sound]) else {
+                    ownership.cancel(alert)
                     reply(alert.id, "denied")
                     return
                 }
-                guard latest[alert.session] == alert.id else { return }
+                guard ownership.isPending(alert) else { return }
                 let content = UNMutableNotificationContent()
                 content.title = alert.title
                 content.body = alert.body
@@ -41,24 +82,20 @@ final class DesktopAlerts: NSObject, UNUserNotificationCenterDelegate {
                 if alert.sound != "silent" {
                     content.sound = UNNotificationSound(named: .init(alert.sound + ".aiff"))
                 }
-                try await center.add(UNNotificationRequest(identifier: alert.session, content: content, trigger: nil))
-                guard latest[alert.session] == alert.id else {
-                    if latest[alert.session] == nil { clear(alert.session) }
-                    return
-                }
-                accepted[alert.session] = alert.id
-                reply(alert.id, "accepted")
+                try await center.add(UNNotificationRequest(identifier: alert.id, content: content, trigger: nil))
+                if let removed = ownership.accept(alert) { clear(removed) }
+                if ownership.isDisplayed(alert) { reply(alert.id, "accepted") }
             } catch {
                 NSLog("Desktop notification failed: %@", error.localizedDescription)
-                if latest[alert.session] == alert.id { latest[alert.session] = nil }
+                ownership.cancel(alert)
                 reply(alert.id, "failed")
             }
         }
     }
 
-    private func clear(_ session: String) {
-        center.removePendingNotificationRequests(withIdentifiers: [session])
-        center.removeDeliveredNotifications(withIdentifiers: [session])
+    private func clear(_ id: String) {
+        center.removePendingNotificationRequests(withIdentifiers: [id])
+        center.removeDeliveredNotifications(withIdentifiers: [id])
     }
 
     private func reply(_ id: String, _ status: String) {

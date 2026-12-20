@@ -63,7 +63,7 @@ def build_session_entry(
     session_id = context.session_id if context else event.subject
     explicit_goal = bounded(clean_text(event.source, event.goal or ""))
     goal = explicit_goal or bounded(context.goal if context else None)
-    terminal = kind in {
+    final = kind in {
         "turn_done",
         "turn_error",
         "subagent_done",
@@ -71,12 +71,12 @@ def build_session_entry(
         "session_end",
     }
     outcome = (
-        context.outcome if terminal and context and context.outcome else event.outcome
+        context.outcome if final and context and context.outcome else event.outcome
     )
     if kind == "turn_error":
         outcome = ExecutionOutcome.ERROR
     category = None
-    if outcome and not terminal:
+    if outcome and not final:
         tool = bounded(event.tool or (context.last_tool if context else None), 160)
         category = (
             context.activity

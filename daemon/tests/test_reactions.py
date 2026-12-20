@@ -55,7 +55,7 @@ class ReactionTests(unittest.TestCase):
         ]
         self.assertEqual(kinds.count(ReactionKind.TROUBLE), 1)
 
-    def test_session_closure_does_not_create_a_terminal_reaction(self) -> None:
+    def test_session_closure_does_not_create_a_final_reaction(self) -> None:
         self.event("intent", goal="Build it")
         self.assertEqual(self.event("session_end"), [])
         self.assertEqual(self.event("session_end"), [])
@@ -65,11 +65,11 @@ class ReactionTests(unittest.TestCase):
             ].outcome
         )
 
-    def test_closure_keeps_the_existing_terminal_reaction_relevant(self) -> None:
+    def test_closure_keeps_the_existing_final_reaction_relevant(self) -> None:
         self.event("intent", goal="Build it")
-        terminal = self.event("turn_done")[0]
+        final = self.event("turn_done")[0]
         self.assertEqual(self.event("session_end"), [])
-        self.assertTrue(self.reactions.is_relevant(terminal, self.sessions))
+        self.assertTrue(self.reactions.is_relevant(final, self.sessions))
 
     def test_failed_turn_and_cancellation_have_distinct_reactions(self) -> None:
         self.event("intent", goal="Fix checks")

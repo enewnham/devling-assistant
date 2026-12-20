@@ -169,8 +169,6 @@ class HookEvent(BaseModel):
     repository: str | None = None
     branch: str | None = None
     pull_request: str | None = None
-    terminal: str | None = None
-    tab_title: str | None = None
     labels: dict[str, str] = Field(default_factory=dict)
     waiting_kind: WaitingKind | None = None
 

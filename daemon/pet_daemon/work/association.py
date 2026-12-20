@@ -54,7 +54,7 @@ def report_context(
     )
 
 
-TERMINAL_EVENTS = {
+END_EVENTS = {
     "turn_done",
     "turn_error",
     "subagent_done",

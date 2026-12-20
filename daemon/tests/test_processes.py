@@ -327,7 +327,7 @@ class FreshnessTests(unittest.TestCase):
         self.assertFalse(self.sessions.is_active)
         self.assertFalse(self.sessions.has_successful_convergence)
 
-    def test_ownerless_turn_still_expires_after_missing_terminal_signal(self) -> None:
+    def test_ownerless_turn_still_expires_after_missing_final_signal(self) -> None:
         self.event("intent")
         self.now += 3600
         self.sessions.prune()

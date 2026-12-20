@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 
 from ..domain import (
     ArtifactKind,
@@ -179,23 +179,6 @@ class ReportContext(BaseModel):
 
 
 class SessionReport(BaseModel):
-    @model_validator(mode="before")
-    @classmethod
-    def read_stored_binding(cls, value: object) -> object:
-        if isinstance(value, dict) and (old := value.get("agent_rc")):
-            assignment = {
-                key: old[key] for key in WorkAssignment.model_fields if old.get(key)
-            }
-            return {
-                **value,
-                "binding": {
-                    "session_id": old["session_id"],
-                    "instance_id": old["zmx_id"],
-                },
-                "assignment": assignment or None,
-            }
-        return value
-
     binding: SessionBinding | None = None
     assignment: WorkAssignment | None = None
     payload: ReportPayload

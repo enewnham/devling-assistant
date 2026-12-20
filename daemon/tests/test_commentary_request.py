@@ -1521,7 +1521,7 @@ class ContextTests(unittest.TestCase):
         )
         self.assertFalse(prepared.conditions.is_valid(self.current_snapshot()))
 
-    def test_selected_terminal_failure_preserves_the_failed_call(self) -> None:
+    def test_selected_final_failure_preserves_the_failed_call(self) -> None:
         self.output()
         subject = self.work[0]
         story = subject.story.model_copy(
@@ -1550,7 +1550,7 @@ class ContextTests(unittest.TestCase):
             situation=SpeechSituation.FAILURE,
             update=WorkUpdate(
                 session=subject.id,
-                revision="terminal-revision",
+                revision="final-revision",
                 observed_at=1000,
                 ended_at=1000,
             ),
@@ -1590,7 +1590,7 @@ class ContextTests(unittest.TestCase):
             situation=SpeechSituation.COMPLETION,
             update=WorkUpdate(
                 session=subject.id,
-                revision="terminal-revision",
+                revision="final-revision",
                 observed_at=1000,
                 ended_at=1000,
             ),
@@ -1835,7 +1835,7 @@ class ContextTests(unittest.TestCase):
         context = prepared.context
         self.assertEqual(context.earlier[-1].scope, "related task")
 
-    def test_cancelled_routine_work_preserves_the_terminal_outcome(self) -> None:
+    def test_cancelled_routine_work_preserves_the_final_outcome(self) -> None:
         self.update_session(
             turn_active=False,
             outcome=ExecutionOutcome.CANCELLED,
@@ -1884,7 +1884,7 @@ class ContextTests(unittest.TestCase):
         self.assertIsNone(moment.tool)
         self.assertEqual(moment.elapsed, "3 minutes")
 
-    def test_historical_reports_preserve_terminal_outcomes_without_duplicates(
+    def test_historical_reports_preserve_final_outcomes_without_duplicates(
         self,
     ) -> None:
         self.output()

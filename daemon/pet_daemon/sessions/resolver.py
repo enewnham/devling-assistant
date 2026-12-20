@@ -1,4 +1,4 @@
-"""Resolve terminal bindings through a local JSON-lines command."""
+"""Resolve session facts through a local JSON-lines command."""
 
 import asyncio
 import json
@@ -27,7 +27,6 @@ class Facts(BaseModel):
 class LiveSession(Facts):
     harness: SessionSource
     session: str
-    terminal: str
     needs_name: bool
 
     @property
@@ -86,9 +85,8 @@ class Resolver:
                 operation="resolve",
                 harness=hook.source,
                 session=hook.session,
-                terminal=hook.terminal,
             )
-            if hook.terminal and not hook.parent
+            if not hook.parent
             else Facts()
         )
         hook.binding = facts.binding

@@ -3,7 +3,7 @@ from contextlib import AbstractContextManager
 
 from ..identity import SessionIdentity
 from ..repository_identity import RepositoryIdentity, repository_columns
-from ..work.association import TERMINAL_EVENTS
+from ..work.association import END_EVENTS
 from ..work.history import associated_report, report_prose, report_text
 from ..work.models import (
     ExecutionEvidence,
@@ -127,7 +127,7 @@ class SQLiteWorkRepository:
         placeholders, values = session_parameters(identities)
         if isinstance(
             report.payload, ExecutionEvidence
-        ) and report.payload.event in TERMINAL_EVENTS - {"session_end"}:
+        ) and report.payload.event in END_EVENTS - {"session_end"}:
             rows = self.db.execute(
                 f"SELECT data FROM work_reports WHERE pet=? AND (source,session) IN ({placeholders}) AND kind=? ORDER BY id DESC",
                 (self.pet, *values, kind),
@@ -139,7 +139,7 @@ class SQLiteWorkRepository:
                     isinstance(payload, ExecutionEvidence)
                     and payload.event != "session_end"
                 ):
-                    if payload.event in TERMINAL_EVENTS:
+                    if payload.event in END_EVENTS:
                         return False
                     break
         row = self.db.execute(

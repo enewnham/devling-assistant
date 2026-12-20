@@ -14,7 +14,6 @@ from dataclasses import dataclass
 
 from ..domain import ExecutionOutcome, HookEventKind, SessionSource, WaitingKind
 from ..sessions.process_table import discover_owner
-from ..sessions.terminals import kitty_windows, thread_zmx_session
 from .notify import send
 
 COMMON_EVENTS = {
@@ -231,13 +230,6 @@ def update(
         )
     fields = {
         "detail": detail or None,
-        "terminal": string(
-            payload.get("terminal"),
-            payload.get("zmx_session"),
-            os.environ.get("ZMX_SESSION"),
-        )
-        or None,
-        "tab_title": string(payload.get("tab_title")) or None,
         "capture_at": time.time(),
         "repo": repo,
         "repository": string(payload.get("repository")) or None,
@@ -289,15 +281,6 @@ def main() -> None:
         owner = discover_owner(source)
         if owner is not None:
             hook["owner"] = owner.identity_packet()
-        elif source == SessionSource.CODEX:
-            # Skip the daemon's inherited env; its ZMX_SESSION names whichever session launched it.
-            thread = string(payload.get("session_id"))
-            terminal = string(
-                payload.get("terminal"), payload.get("zmx_session")
-            ) or thread_zmx_session(thread, kitty_windows())
-            hook.pop("terminal", None)
-            if terminal:
-                hook["terminal"] = terminal
         send(hook)
     print("{}")
 

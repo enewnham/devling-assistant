@@ -1023,7 +1023,7 @@ class StoryTests(unittest.TestCase):
         ended = self.memory.connected_work(sessions_snapshot())[0].story
         self.assertNotEqual(semantic_revision(original), semantic_revision(ended))
 
-    def test_matching_terminal_and_progress_reports_share_text_and_keep_citations(
+    def test_matching_final_and_progress_reports_share_text_and_keep_citations(
         self,
     ) -> None:
         root = SessionIdentity(source=SessionSource.CODEX, native_id="root")

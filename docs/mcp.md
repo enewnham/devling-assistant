@@ -94,7 +94,7 @@ summary, and branch, PR, and ticket claims with their source passages. Pass that
 to `workstream(id)` for detail.
 
 Reports group by captured checkout. Reports without a checkout group by harness
-session identity. No directory root or workbench layout is assumed. A branch
+session identity. No directory root or checkout layout is assumed. A branch
 observation joins a checkout when its repository and branch identify one checkout.
 Ambiguous branch observations remain separate. Explicit captured PR references can
 join PR observations to a thread when the association identifies one thread.

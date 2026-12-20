@@ -11,7 +11,7 @@ struct PetCoreTests {
 
     @Test
     func decodesDesktopAlertWithoutSpeech() throws {
-        let packet = try event(#"{"desktop":{"id":"a","session":"s","title":"Test","body":"Done","sound":"Ping","remove":false}}"#)
+        let packet = try event(#"{"desktop":{"id":"a","harness":"codex","session":"s","title":"Test","body":"Done","sound":"Ping","remove":false}}"#)
         #expect(packet.desktop?.sound == "Ping")
         #expect(packet.text == nil)
     }

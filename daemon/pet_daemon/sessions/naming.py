@@ -50,7 +50,7 @@ class SessionName(BaseModel):
     name: str
 
 
-NAMING_PROMPT = """Name this coding session for someone choosing a tab on a phone.
+NAMING_PROMPT = """Give this coding session a short, recognizable name.
 Name the work the session does now. current_work summarizes it best, then the
 pull request and ticket subjects. The first prompt shows how the session began;
 when the other evidence describes different work, name that work instead.
@@ -62,7 +62,7 @@ Choose a few distinctive plain words, ideally about 12 characters, such as
 paths and branch names. The interface shows references separately.
 When a current name is supplied, return it unchanged if it still fits the work.
 Return JSON with the single field name."""
-PROMPT_VERSION = 3
+PROMPT_VERSION = 4
 TICKET = re.compile(r"(?i)\b[a-z][a-z0-9]+-\d+\b")
 PR_NUMBER = re.compile(r"(?i)(?:\bpr\s*#?|#|/pull/)(\d+)\b")
 INTENT_CHARS = 4000
@@ -79,29 +79,23 @@ class NamingReason(StrEnum):
 @dataclass(frozen=True)
 class RenameRequest:
     session: SessionIdentity
-    terminal: str
     request_id: str
 
     @classmethod
     def parse(cls, packet: Mapping[str, object]) -> RenameRequest | None:
-        if "zmx_session" in packet:
-            packet = {"terminal": packet["zmx_session"], **packet}
-        fields = [packet.get(key) for key in ("harness", "session", "terminal")]
-        request_id = packet.get("request_id")
-        values = [*fields, request_id]
+        values = [packet.get(key) for key in ("harness", "session", "request_id")]
         if not all(
             isinstance(value, str) and 0 < len(value) <= 256 for value in values
         ):
             return None
-        harness, thread, terminal = (str(value) for value in fields)
+        harness, thread, request_id = (str(value) for value in values)
         try:
             source = SessionSource(harness)
         except ValueError:
             return None
         return cls(
             SessionIdentity(source=source, native_id=thread),
-            terminal,
-            str(request_id),
+            request_id,
         )
 
 
@@ -111,7 +105,7 @@ class Feedback(StrEnum):
 
 
 def feedback(name: str) -> Feedback | None:
-    if "/" in name or "\\" in name or "workbench--" in name:
+    if "/" in name or "\\" in name:
         return Feedback.PATH
     if TICKET.search(name) or PR_NUMBER.search(name) or re.search(r"\b\d+\b", name):
         return Feedback.IDENTIFIER
@@ -263,16 +257,15 @@ class SessionNaming:
         self.runner = runner
         self.clock = clock
         self.tasks: dict[SessionIdentity, asyncio.Task[None]] = {}
-        self.terminals: dict[SessionIdentity, str] = {}
+        self.callbacks: set[asyncio.Task[bool]] = set()
         self.drifted: set[SessionIdentity] = set()
         self.attempted_at: dict[SessionIdentity, float] = {}
 
     def ingest(self, hook: HookEvent) -> None:
-        if hook.event != "intent" or hook.parent or not hook.terminal:
+        if hook.event != "intent" or hook.parent:
             return
-        self.terminals[hook.subject] = hook.terminal
         if not self.memory.has_session_name(hook.subject):
-            self.schedule(hook.subject, hook.terminal)
+            self.schedule(hook.subject)
             return
         self.rename_drifted(hook.subject)
 
@@ -282,14 +275,12 @@ class SessionNaming:
         self.rename_drifted(session)
 
     def rename_drifted(self, session: SessionIdentity) -> None:
-        terminal = self.terminals.get(session)
-        if terminal and self.should_rename(session):
-            self.schedule(session, terminal, reason=NamingReason.DRIFT)
+        if self.should_rename(session):
+            self.schedule(session, reason=NamingReason.DRIFT)
 
     def request_name(self, request: RenameRequest) -> None:
         self.schedule(
             request.session,
-            request.terminal,
             reason=NamingReason.REQUEST,
             request_id=request.request_id,
         )
@@ -302,22 +293,28 @@ class SessionNaming:
 
     def resume(self, live: LiveSession) -> None:
         if live.needs_name or self.memory.is_naming_pending(live.subject):
-            self.schedule(live.subject, live.terminal)
+            self.schedule(live.subject)
 
     def schedule(
         self,
         session: SessionIdentity,
-        terminal: str,
         *,
         reason: NamingReason = NamingReason.FIRST,
         request_id: str | None = None,
     ) -> None:
         if session in self.tasks:
+            if request_id:
+                payload = self.callback(session, reason, request_id)
+                payload["error"] = "Busy"
+                busy = asyncio.create_task(
+                    self.deliver(json.dumps(payload).encode(), session)
+                )
+                self.callbacks.add(busy)
+                busy.add_done_callback(self.callbacks.discard)
             return
         task = asyncio.create_task(
             self.name(
                 session,
-                terminal,
                 reason=reason,
                 request_id=request_id,
             )
@@ -352,24 +349,29 @@ class SessionNaming:
             raise ValueError("Missing name")
         return name
 
-    async def name(
-        self,
-        session: SessionIdentity,
-        terminal: str,
-        *,
-        reason: NamingReason = NamingReason.FIRST,
-        request_id: str | None = None,
-    ) -> None:
-        callback: dict[str, object] = {
+    @staticmethod
+    def callback(
+        session: SessionIdentity, reason: NamingReason, request_id: str | None
+    ) -> dict[str, object]:
+        payload: dict[str, object] = {
             "proposal_id": uuid.uuid4().hex,
             "prompt_version": PROMPT_VERSION,
             "harness": session.source,
             "session": session.native_id,
-            "terminal": terminal,
             "reason": reason,
         }
         if request_id:
-            callback["request_id"] = request_id
+            payload["request_id"] = request_id
+        return payload
+
+    async def name(
+        self,
+        session: SessionIdentity,
+        *,
+        reason: NamingReason = NamingReason.FIRST,
+        request_id: str | None = None,
+    ) -> None:
+        callback = self.callback(session, reason, request_id)
         report = self.memory.first_intent(session)
         if not report:
             log.warning(
@@ -455,7 +457,7 @@ class SessionNaming:
         return False
 
     async def close(self) -> None:
-        tasks = tuple(self.tasks.values())
+        tasks = (*self.tasks.values(), *self.callbacks)
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

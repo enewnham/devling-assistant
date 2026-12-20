@@ -62,12 +62,12 @@ class HarnessTextTests(unittest.TestCase):
         )
 
     def test_codex_routing_header_leaves_report_prose(self) -> None:
-        body = "Implemented Kitty zmx integration. Added six passing tests."
+        body = "Implemented editor integration. Added six passing tests."
         header = (
             "Message Type: FINAL_ANSWER\nTask name: /root\n"
-            "Sender: /root/kitty_zmx\nPayload:\n"
+            "Sender: /root/editor\nPayload:\n"
         )
-        for prefix in ("", "Agent message from /root/kitty_zmx:\n"):
+        for prefix in ("", "Agent message from /root/editor:\n"):
             with self.subTest(prefix=prefix):
                 text = prefix + header + body
                 self.assertEqual(clean_text(SessionSource.CODEX, text), body)

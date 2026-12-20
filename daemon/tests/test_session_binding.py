@@ -17,7 +17,6 @@ class LocalSessionTests(unittest.TestCase):
             {
                 "source": "claude",
                 "session": "thread",
-                "terminal": "shared",
                 "repo": "/fixture/root",
                 "event": "intent",
                 "goal": "Fix actors",
@@ -69,3 +68,27 @@ class LocalSessionTests(unittest.TestCase):
                 }
             ],
         )
+
+
+class SessionContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_resolve_uses_only_conversation_identity(self) -> None:
+        import sys
+
+        from pet_daemon.sessions.resolver import Resolver, SessionConfig
+
+        script = """
+import json, sys
+assert json.loads(input()) == {"operation":"resolve","harness":"claude","session":"thread"}
+print('{"binding":{"session_id":"local","instance_id":"instance"},"assignment":{"branch":"fix"}}', flush=True)
+"""
+        resolver = Resolver(SessionConfig(command=(sys.executable, "-c", script)))
+        self.addAsyncCleanup(resolver.close)
+        hook = HookEvent(source="claude", session="thread", event="intent")
+        await resolver.resolve(hook)
+        assert hook.binding and hook.assignment
+        self.assertEqual(hook.binding.session_id, "local")
+        self.assertEqual(hook.assignment.branch, "fix")
+        child = hook.model_copy(update={"parent": "parent"})
+        await resolver.resolve(child)
+        self.assertIsNone(child.binding)
+        self.assertIsNone(child.assignment)

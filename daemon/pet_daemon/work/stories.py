@@ -15,7 +15,7 @@ from ..repository_identity import (
     RepositoryIdentity,
     repository_columns,
 )
-from .association import TERMINAL_EVENTS, enclosing_checkout, references, report_context
+from .association import END_EVENTS, enclosing_checkout, references, report_context
 from .evidence import CommentaryEvidence, commentary_evidence
 from .history import associated_report
 from .models import (
@@ -36,7 +36,6 @@ from .models import (
     WorkFacts,
 )
 from .observations import RepositoryTarget
-from .serialization import payload_record
 from .validation import canonical, normalize_reference
 
 
@@ -71,7 +70,7 @@ def current_context(state: WorkFacts, agent: SessionRecord) -> ReportContext:
     if (
         agent.execution
         and isinstance(agent.execution.payload, ExecutionEvidence)
-        and agent.execution.payload.event in TERMINAL_EVENTS
+        and agent.execution.payload.event in END_EVENTS
     ):
         return resolve_report_pull_request(state, agent.execution.context)
     checkout = enclosing_checkout(state.checkouts, agent.location)
@@ -323,7 +322,7 @@ def has_current_checkout(agent: SessionRecord) -> bool:
     ended = (
         agent.execution
         and isinstance(agent.execution.payload, ExecutionEvidence)
-        and agent.execution.payload.event in TERMINAL_EVENTS
+        and agent.execution.payload.event in END_EVENTS
     )
     closed = agent.closure and (
         not agent.execution or agent.closure.observed_at >= agent.execution.observed_at
@@ -373,7 +372,7 @@ def session_work(state: WorkFacts, agent: SessionRecord) -> WorkStory:
 
     def report_facts(report: SessionReport) -> tuple[object, ...]:
         return (
-            payload_record(report.payload),
+            report.payload.model_dump(mode="json"),
             report.context.model_dump(mode="json"),
         )
 

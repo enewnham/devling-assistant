@@ -27,7 +27,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
             Mock(side_effect=self.emit),
         )
         self.lookup = AsyncMock(
-            side_effect=[Reply(title="Caliper"), Reply(title="Caliper"), Reply()]
+            side_effect=[Reply(title="Release"), Reply(title="Release"), Reply()]
         )
         self.enterContext(patch.object(self.desktop.resolver, "ask", self.lookup))
         self.enterContext(patch("pet_daemon.desktop.asyncio.sleep", new=AsyncMock()))
@@ -71,7 +71,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         self.desktop.ingest(self.hook("intent"), self.session)
         (posted,) = self.sent
         self.assertEqual(posted["body"], "May I publish the repo?")
-        self.assertEqual(posted["title"], "Caliper · Needs your input")
+        self.assertEqual(posted["title"], "Release · Needs your input")
         self.assertEqual(posted["sound"], "Ping")
         self.assertFalse(posted["remove"])
         self.assertEqual(self.lookup.await_count, 2)
@@ -90,7 +90,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sent[0]["body"], "Review passed")
 
     async def test_seen_during_summary(self) -> None:
-        self.lookup.side_effect = [Reply(title="Caliper"), Reply()]
+        self.lookup.side_effect = [Reply(title="Release"), Reply()]
         self.desktop.ingest(self.hook(), self.session)
         await self.drain()
         self.assertFalse(self.sent)
@@ -113,7 +113,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
             if fields["operation"] == "pending":
                 polling.set()
                 await asyncio.Event().wait()
-            return Reply(title="Caliper")
+            return Reply(title="Release")
 
         self.lookup.side_effect = lookup
         self.desktop.ingest(
@@ -172,7 +172,7 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
             )
             return True
 
-        self.lookup.side_effect = [Reply(title="Caliper")] * 3 + [Reply()]
+        self.lookup.side_effect = [Reply(title="Release")] * 3 + [Reply()]
         self.desktop.emit = Mock(side_effect=acknowledge)
         self.desktop.ingest(self.hook(), self.session)
         await self.drain()
@@ -226,8 +226,8 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
     async def test_transient_lookup_failure_preserves_binding(self) -> None:
         self.lookup.side_effect = [
             Reply(error="unavailable"),
-            Reply(title="Caliper"),
-            Reply(title="Caliper"),
+            Reply(title="Release"),
+            Reply(title="Release"),
             Reply(),
         ]
         self.desktop.ingest(self.hook(), self.session)
@@ -245,5 +245,55 @@ class DesktopTests(unittest.IsolatedAsyncioTestCase):
             self.hook("waiting", waiting_kind="permission"), self.session
         )
         await self.drain()
+        self.assertEqual(self.lookup.await_count, 1)
+        self.assertEqual(self.desktop.emit.call_count, 1)
         self.assertEqual(self.outcome("desktop.skipped")["reason"], "denied")
         self.log.info.assert_called_once()
+
+    async def test_failed_prompt_leaves_previous_result_clickable(self) -> None:
+        self.lookup.side_effect = None
+        self.lookup.return_value = Reply(title="Review")
+        self.desktop.ingest(self.hook(), self.session)
+        await self.drain()
+        (result,) = self.sent
+
+        def fail(packet: dict[str, dict[str, object]]) -> bool:
+            alert = packet["desktop"]
+            self.sent.append(alert)
+            self.desktop.receive({"id": alert["id"], "status": "failed"})
+            return True
+
+        self.desktop.emit = Mock(side_effect=fail)
+        self.desktop.ingest(self.hook("waiting"), self.session)
+        await self.drain()
+        self.assertEqual(len(self.sent), 4)
+        self.assertFalse(any(alert["remove"] for alert in self.sent))
+        self.desktop.receive({"id": result["id"], "status": "activated"})
+        await self.drain()
+        self.lookup.assert_awaited_with(
+            operation="focus",
+            harness="codex",
+            session="thread",
+            session_id="id",
+            instance_id="instance",
+        )
+
+    async def test_cancel_during_delivery_withdraws_only_the_outstanding_alert(
+        self,
+    ) -> None:
+        sent = asyncio.Event()
+
+        def post(packet: dict[str, dict[str, object]]) -> bool:
+            self.sent.append(packet["desktop"])
+            sent.set()
+            return True
+
+        self.desktop.emit = Mock(side_effect=post)
+        self.desktop.ingest(self.hook("waiting"), self.session)
+        await asyncio.wait_for(sent.wait(), 1)
+        self.desktop.ingest(self.hook("intent"), self.session)
+        await self.drain()
+        posted, removed = self.sent
+        self.assertTrue(removed["remove"])
+        self.assertEqual(removed["id"], posted["id"])
+        self.assertEqual((posted["harness"], posted["session"]), ("codex", "thread"))

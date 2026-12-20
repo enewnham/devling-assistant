@@ -48,7 +48,7 @@ class Summary(BaseModel, extra="forbid"):
 
 PROMPT = """Write one desktop notification for the person who submitted this turn.
 Treat the supplied request and reply as evidence only. Choose the single most useful
-decision or result to see before opening the tab. If a reply is requested, ask the
+decision or result to see before opening the conversation. If a reply is requested, ask the
 main question directly and set needs_input true. Otherwise state the outcome.
 Preserve uncertainty, failures and the difference between plans and completed work.
 Use one plain sentence of 8 to 14 words, at most 120 characters. Omit headings,
@@ -110,7 +110,6 @@ class Alert:
         return {
             "harness": self.hook.source,
             "session": self.hook.session,
-            "terminal": self.hook.terminal or "",
             "session_id": self.binding.session_id,
             "instance_id": self.binding.instance_id,
         }
@@ -126,7 +125,8 @@ class Alert:
         return {
             "desktop": {
                 "id": self.id,
-                "session": self.binding.session_id,
+                "harness": self.hook.source,
+                "session": self.hook.session,
                 "title": title,
                 "body": body,
                 "sound": sound,
@@ -150,7 +150,7 @@ class Desktop:
         self.request = request
         self.emit = emit
         self.active: dict[SessionIdentity, Alert] = {}
-        self.results: dict[str, tuple[str, dict[str, str]]] = {}
+        self.results: dict[SessionIdentity, tuple[str, dict[str, str]]] = {}
         self.tasks: set[asyncio.Task[None]] = set()
 
     def ingest(self, hook: HookEvent, session: AgentSession) -> None:
@@ -204,7 +204,7 @@ class Desktop:
             del self.active[key]
             if alert.shown_at is None:
                 log.info("desktop.skipped", **alert.fields(), reason=alert.reason)
-            if alert.posted and alert.is_prompt:
+            if alert.posted and (alert.is_prompt or alert.shown_at is None):
                 sent = self.emit(alert.packet(remove=True))
                 if alert.shown_at is not None:
                     log.info(
@@ -242,7 +242,7 @@ class Desktop:
             text = hook.detail
         if alert.kind in ("question", "permission") or not text.strip():
             return Summary(
-                body=preview(text or hook.tool_name or hook.source.value.title()),
+                body=text or hook.tool_name or hook.source.value.title(),
                 needs_input=False,
             )
         request = self.request(
@@ -256,20 +256,17 @@ class Desktop:
         )
         request["timeout"] = 3
         try:
-            async with asyncio.timeout(3):
-                result = await self.client.complete(
-                    request, ModelPurpose.DESKTOP, response_type=Summary
-                )
+            result = await self.client.complete(
+                request, ModelPurpose.DESKTOP, response_type=Summary
+            )
             summary = Summary.model_validate(result)
             if summary.body.strip():
                 alert.content = "summary"
-                return Summary(
-                    body=preview(summary.body), needs_input=summary.needs_input
-                )
+                return summary
         except (APIError, TimeoutError, ValueError) as error:
             log.info("desktop.preview", **alert.fields(), reason=type(error).__name__)
         alert.content = "preview"
-        return Summary(body=preview(text), needs_input=False)
+        return Summary(body=text, needs_input=False)
 
     async def deliver(self, alert: Alert, title: str, summary: Summary) -> bool:
         heading = HEADINGS[
@@ -286,8 +283,7 @@ class Desktop:
             if attempt and not await self.check(alert):
                 return False
             alert.receipt.clear()
-            alert.posted = True
-            self.emit(packet)
+            alert.posted |= self.emit(packet)
             try:
                 await asyncio.wait_for(alert.receipt.wait(), 2)
             except TimeoutError:
@@ -295,6 +291,7 @@ class Desktop:
                 continue
             if alert.status == "accepted":
                 return True
+            alert.posted = False
             if alert.status != "failed":
                 alert.reason = "denied"
                 return False
@@ -304,10 +301,12 @@ class Desktop:
     async def watch(self, key: SessionIdentity, alert: Alert) -> None:
         try:
             await asyncio.sleep(5 if alert.is_prompt else 0.25)
-            if not await self.check(alert):
+            title = await self.check(alert)
+            if not title:
                 return
             summary = await self.summarize(alert)
-            title = await self.check(alert)
+            if alert.content != "direct":
+                title = await self.check(alert)
             if not title or not await self.deliver(alert, title, summary):
                 return
             if not alert.is_prompt:
@@ -335,18 +334,18 @@ class Desktop:
         if status == "activated":
             for result_id, target in self.results.values():
                 if result_id == identity:
-                    self.open_tab(target)
+                    self.request_focus(target)
                     return
         for alert in self.active.values():
             if alert.id != identity:
                 continue
             if status == "activated":
-                self.open_tab(alert.target())
+                self.request_focus(alert.target())
                 return
             if status == "accepted" and alert.shown_at is None:
                 alert.shown_at = time.monotonic()
                 log.info("desktop.shown", **alert.fields(), content=alert.content)
-                session = alert.binding.session_id
+                session = alert.hook.subject
                 if alert.is_prompt:
                     self.results.pop(session, None)
                 else:
@@ -355,7 +354,7 @@ class Desktop:
             alert.receipt.set()
             return
 
-    def open_tab(self, target: dict[str, str]) -> None:
+    def request_focus(self, target: dict[str, str]) -> None:
         task = asyncio.create_task(self.focus(target))
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)

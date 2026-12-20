@@ -342,7 +342,7 @@ def _current_moment(
     return moment
 
 
-def _terminal_moment(
+def _final_moment(
     selection: AttentionSelection,
     origin: SessionIdentity,
     activity: tuple[CommentaryEvidence, ...],
@@ -361,7 +361,7 @@ def _terminal_moment(
         and focus.waiting_for_input
     ):
         return moment
-    terminal = next(
+    final = next(
         (
             record
             for record in reversed(activity)
@@ -370,12 +370,12 @@ def _terminal_moment(
         ),
         None,
     )
-    if terminal is None:
+    if final is None:
         return moment
     age = evidence_age(timestamp, update.ended_at)
     return CurrentObservation(
         Event.TURN_ENDED,
-        outcome=_reported_outcome(terminal),
+        outcome=_reported_outcome(final),
         age=age,
     )
 
@@ -433,7 +433,7 @@ def _story_reports(
         (child.session, child.activity, child.requests) for child in story.sessions
     )
     for origin, activity, assignments in groups:
-        moment = _terminal_moment(selection, origin, activity, timestamp, moment)
+        moment = _final_moment(selection, origin, activity, timestamp, moment)
         origin_cutoff = (
             cutoff
             if origin == story.id

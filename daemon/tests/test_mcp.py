@@ -269,7 +269,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         self.report(
-            "Workbench task", observed_at=110, checkout="/workstreams/task/backend"
+            "Project task", observed_at=110, checkout="/workstreams/task/backend"
         )
         self.report("Dotfiles task", observed_at=120, checkout="/home/user/.dotfiles")
         for index in range(30):
@@ -277,7 +277,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
         sources = self.context.select(3, reserve_reports=True)["sources"]
         self.assertEqual(
             [source["text"] for source in sources],
-            ["Parser detail 29", "Dotfiles task", "Workbench task"],
+            ["Parser detail 29", "Dotfiles task", "Project task"],
         )
         self.assertTrue(self.context.select(3, reserve_reports=True)["truncated"])
 

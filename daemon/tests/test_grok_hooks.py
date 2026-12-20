@@ -105,7 +105,7 @@ class GrokHookTests(unittest.TestCase):
         return hook
 
     def shell(self, session: str, call: str, command: str, code: int) -> HookEvent:
-        tool = {"toolName": "run_terminal_command", "toolUseId": call}
+        tool = {"toolName": "run_command", "toolUseId": call}
         self.ingest("PreToolUse", session, toolInput={"command": command}, **tool)
         return self.ingest(
             "PostToolUse",

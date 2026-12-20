@@ -344,9 +344,10 @@ class Daemon:
                     {
                         "desktop": {
                             "id": uuid.uuid4().hex,
+                            "harness": "command",
                             "session": "preview",
-                            "title": f"Caliper · Needs your input · {sound}",
-                            "body": "Can Claude open draft PRs? Who should create the Plotline embed repo?",
+                            "title": f"Release · Needs your input · {sound}",
+                            "body": "May I open a draft pull request?",
                             "sound": sound,
                             "remove": False,
                         }

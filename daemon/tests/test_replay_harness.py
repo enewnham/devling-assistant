@@ -544,7 +544,7 @@ def test_child_check_ins_follow_requests_for_input(
 
 
 @pytest.mark.parametrize("failure", [False, True])
-def test_internal_checks_retain_terminal_results_and_runtime_evidence(
+def test_internal_checks_retain_final_results_and_runtime_evidence(
     claude_hook: Callable[[str, Mapping[str, object]], HookEvent],
     failure: bool,
 ) -> None:

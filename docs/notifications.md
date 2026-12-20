@@ -28,7 +28,7 @@ that supports desktop routing. Command notifications work independently.
 ```
 
 An empty object selects these defaults. Omit the block to turn off automatic
-desktop alerts. Test each harness in a background tab before filtering its own
+desktop alerts. Test each harness in a background session before filtering its own
 alerts. Only events reported by the harness and linked to a session qualify.
 
 The daemon checks pending permissions and questions after five seconds. For
@@ -38,7 +38,7 @@ summary gives you a plain preview. Redaction cannot catch every secret. Check
 your macOS notification preview settings before sharing your screen.
 
 Each session has one current alert. Results stay in Notification Center until
-dismissed or replaced, even when you visit the tab. Devling withdraws resolved
+dismissed or replaced, even when you resume work. Devling withdraws resolved
 questions and permissions. macOS controls how long a banner stays on screen. Desktop alerts live in memory and use a separate delivery receipt from
 speech. They do not use the command outbox or its debounce interval.
 
@@ -54,7 +54,6 @@ Command notifications are disabled by default. Add an optional `notify` block to
     "events": ["turn_done", "turn_error", "session_end", "permission_pending"],
     "filter": {
       "cwd": "/Users/me/sc/*",
-      "terminal": "work-*",
       "labels": {"owner": "me"},
       "needs_attention": true
     },
@@ -67,7 +66,7 @@ Command notifications are disabled by default. Add an optional `notify` block to
 }
 ```
 
-Every field within `filter` must match. Omit fields you do not need. Cwd, zmx name,
+Every field within `filter` must match. Omit fields you do not need. Cwd
 and label values use case-sensitive shell glob patterns. `needs_attention` selects
 permission prompts, turn errors, and final messages containing an error word
 (`error`, `failed`, `failure`, `exception`, `unable`, or `blocked`). This is a text
@@ -122,20 +121,15 @@ Changing a mark affects subsequent events. Delivered `workstream_marks` contains
 status, priority, and up to 32 redacted tags. Free-form mark notes, goals, and titles
 stay in MCP results.
 
-The hook input accepts optional `terminal`, `tab_title`, and `labels` fields.
-The hook adapter also reads `ZMX_SESSION` for the zmx name. A Codex hook run by the shared
-app-server daemon ignores `ZMX_SESSION`, because the daemon inherits it from
-whichever session launched it. It takes the zmx name from the Kitty window whose
-title shows the hook's thread ID, which needs `thread-id` in Codex's
-`tui.terminal_title`. Missing metadata stays
-empty unless an earlier hook supplied it for that harness and session. Labels are
+Hooks can supply optional labels. Devling remembers the latest directory and
+labels for each harness and session. Labels are
 a string-to-string object, such as `{"owner":"me"}`. Metadata and assistant text
 are retained for at most 1,000 recent sessions. A new intent clears retained
 assistant text. Only assistant progress and final messages supply that text.
 
 The daemon executes the argv list directly and writes one JSON object to stdin.
-The object contains `id`, `event`, `harness`, `session`, `terminal`, `cwd`,
-`tab_title`, `last_assistant_message`, and `workstream_marks`. `timestamp` is the
+The object contains `id`, `event`, `harness`, `session`, `cwd`,
+`last_assistant_message`, and `workstream_marks`. `timestamp` is the
 original hook capture time when supplied, or its arrival time. `received_at` is
 the daemon's arrival time. Each attempt adds `delivery_attempt_at`,
 `delivery_attempt`, and `elapsed_seconds` from the original event to that attempt.
@@ -148,7 +142,7 @@ cannot be reliably recognized.
 The [session contract](session-contract.md) supplies optional `binding` and
 `assignment` fields captured with this event.
 Retries keep the original event ID and binding. The local notification router
-skips events with a missing or changed binding, including a reused zmx name.
+skips events with a missing or changed binding.
 
 Use a wrapper to pipe the event to curl. Save this example as an executable at
 the command path above, replacing the placeholder URL when you choose a receiver:
@@ -169,7 +163,7 @@ Notification outcome logs contain event IDs, attempts, and status without bodies
 Permission notifications wait `permission_grace_seconds`, five seconds by default,
 then confirm that the same call and turn still have a pending request in the
 daemon's accepted runtime state. A tool resuming or completing that request, a new
-intent, or a terminal event cancels the alert. An unrelated tool completion leaves
+intent, or the end of the turn cancels the alert. An unrelated tool completion leaves
 the pending request intact. Every retry checks again, so resolved permissions stop
 retrying. Repeated observations of one request preserve its original timestamp and
 confirmation deadline. A different request replaces the older pending alert.
@@ -184,8 +178,7 @@ to check pending state immediately.
 
 The private `pet-notify.sqlite3` beside the memory database holds redacted events
 across daemon restarts and sleep. Permission alerts require a matching current
-runtime request after restart. Stored permission alerts without request identity
-are discarded. Other queued events retain their retry state. Delivery is at least
+runtime request after restart. Other queued events retain their retry state. Delivery is at least
 once, so receivers should use `id` to deduplicate. A zero exit status acknowledges
 delivery.
 

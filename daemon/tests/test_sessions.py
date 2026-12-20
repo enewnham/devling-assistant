@@ -160,7 +160,7 @@ class SessionsTests(unittest.TestCase):
             context,
         )
 
-    def test_terminal_observation_uses_the_outcome_of_the_accepted_turn(self) -> None:
+    def test_final_observation_uses_the_outcome_of_the_accepted_turn(self) -> None:
         self.event("intent", goal="Run parser checks")
         self.event("tool_start", call="checks", tool="pytest")
         self.event("tool_error", call="checks")
@@ -502,7 +502,7 @@ class SessionsTests(unittest.TestCase):
                     expected,
                 )
 
-    def test_terminal_failure_closes_pending_calls_without_diagnostic_progress(
+    def test_final_failure_closes_pending_calls_without_diagnostic_progress(
         self,
     ) -> None:
         self.event("intent", goal="Run the tests")

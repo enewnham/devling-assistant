@@ -40,7 +40,7 @@ It does not establish implementation completion or readiness. Draft state alone 
 context without selecting an implementation or review action.
 
 Known revisions determine whether checks and interpretations remain current. Changed output
-requires reassessment. Terminal PR state resolves that artifact's obsolete opportunities
+requires reassessment. Final PR state resolves that artifact's obsolete opportunities
 without completing the intended work. Repeated identical polls and changed file counts do
 not create fresh interpretations by themselves.
 

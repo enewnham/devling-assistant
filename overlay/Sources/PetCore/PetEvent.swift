@@ -22,6 +22,7 @@ public struct MotionCommand: Decodable {
 }
 
 public struct DesktopAlert: Decodable {
+    public let harness: String
     public let id: String
     public let session: String
     public let title: String

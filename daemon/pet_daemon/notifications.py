@@ -14,12 +14,14 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Literal, cast
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .domain import WaitingKind
 from .logging import get_logger
 from .runtime import HookEvent
 from .storage.workstream_marks import MarkPriority, MarkStatus
+
+SCHEMA_VERSION = 2
 
 log = get_logger("pet-daemon")
 type NotificationKind = Literal[
@@ -37,9 +39,6 @@ class MarkFilter(BaseModel):
 class NotificationFilter(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     cwd: str | None = None
-    terminal: str | None = Field(
-        default=None, validation_alias=AliasChoices("terminal", "zmx_session")
-    )
     labels: dict[str, str] = Field(default_factory=dict)
     needs_attention: bool = False
     marks: MarkFilter = Field(default_factory=MarkFilter)
@@ -120,10 +119,6 @@ def matches_filter(
     if not matches_marks(policy.marks, marks or {}):
         return False
     if policy.cwd is not None and not fnmatchcase(hook.repo or "", policy.cwd):
-        return False
-    if policy.terminal is not None and not fnmatchcase(
-        hook.terminal or "", policy.terminal
-    ):
         return False
     if any(
         not fnmatchcase(hook.labels.get(key, ""), value)
@@ -248,18 +243,24 @@ class Notifications:
         with contextlib.ExitStack() as cleanup:
             cleanup.callback(self.db.close)
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
-            if version > 1:
+            if version > SCHEMA_VERSION:
                 raise ValueError("Notification database schema is newer than supported")
             os.chmod(path, 0o600)
-            self.db.executescript("""
-                PRAGMA user_version = 1;
-                CREATE TABLE IF NOT EXISTS outbox (
+            if version < SCHEMA_VERSION:
+                self.db.executescript(f"""
+                BEGIN;
+                DROP TABLE IF EXISTS outbox;
+                DROP TABLE IF EXISTS context;
+                DROP TABLE IF EXISTS debounce;
+                CREATE TABLE outbox (
                     id TEXT PRIMARY KEY, session TEXT, payload TEXT, attempts INTEGER,
                     due REAL, created REAL
                 );
-                CREATE TABLE IF NOT EXISTS context (session TEXT PRIMARY KEY, payload TEXT, seen REAL);
-                CREATE TABLE IF NOT EXISTS debounce (session TEXT PRIMARY KEY, accepted REAL);
-            """)
+                CREATE TABLE context (session TEXT PRIMARY KEY, payload TEXT, seen REAL);
+                CREATE TABLE debounce (session TEXT PRIMARY KEY, accepted REAL);
+                PRAGMA user_version = {SCHEMA_VERSION};
+                COMMIT;
+                """)
             cleanup.pop_all()
         self.task: asyncio.Task[None] | None = None
         self.timer: asyncio.TimerHandle | None = None
@@ -296,9 +297,7 @@ class Notifications:
             "event": kind,
             "harness": hook.source,
             "session": bounded(hook.session),
-            "terminal": bounded(hook.terminal),
             "cwd": bounded(hook.repo),
-            "tab_title": bounded(hook.tab_title),
             "timestamp": hook.capture_at if hook.capture_at is not None else now,
             "received_at": now,
             "last_assistant_message": bounded(hook.progress),
@@ -381,12 +380,9 @@ class Notifications:
         self.permissions.pop(session, None)
 
     def is_permission_pending(self, session: str, payload: dict[str, object]) -> bool:
-        raw = payload.get("_permission_request")
-        if not isinstance(raw, dict):
-            return False
-        hook = HookEvent.model_validate(raw)
+        hook = HookEvent.model_validate(payload["_permission_request"])
         current = self.permissions.get(session)
-        if current is not None and current.token != payload.get("_permission_token"):
+        if current is not None and current.token != payload["_permission_token"]:
             return False
         if self.permission_pending is not None:
             return self.permission_pending(hook)
@@ -415,12 +411,8 @@ class Notifications:
             "SELECT payload FROM context WHERE session=?", (session,)
         ).fetchone()
         values = json.loads(row[0]) if row else {}
-        if "zmx_session" in values:
-            values["terminal"] = values.pop("zmx_session")
-        for name in ("repo", "terminal", "tab_title"):
-            value = getattr(hook, name)
-            if value is not None:
-                values[name] = bounded(value)
+        if hook.repo is not None:
+            values["repo"] = bounded(hook.repo)
         if hook.labels:
             values["labels"] = {
                 bounded(k): bounded(v) for k, v in list(hook.labels.items())[:32]

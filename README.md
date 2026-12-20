@@ -72,7 +72,7 @@ examples/pet-run pytest
 
 ## Optional integrations
 
-- [Session integration](docs/session-contract.md) connects terminal sessions and their work assignments.
+- [Session integration](docs/session-contract.md) connects agent sessions and their work assignments.
 - [Session naming](docs/session-naming.md) gives agent sessions short names. Enable [Linear ticket titles](docs/session-naming.md#current-ticket-titles) to name work from its current scope.
 - [Desktop notifications](docs/notifications.md#desktop-notifications) show unseen agent replies and pending questions in macOS Notification Center.
 - [Command notifications](docs/notifications.md) run a local command on selected agent events.

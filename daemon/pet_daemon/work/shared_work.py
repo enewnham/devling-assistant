@@ -8,7 +8,7 @@ from ..domain import (
 )
 from ..identity import SessionIdentity
 from ..runtime import AgentSessionStatus, SessionActivity
-from .association import TERMINAL_EVENTS
+from .association import END_EVENTS
 from .evidence import ExecutionStatus, ReportedProgress
 from .history import report_prose
 from .models import (
@@ -70,7 +70,7 @@ def work_update(agent: SessionRecord, story: WorkStory) -> WorkUpdate:
         execution.evidence_at
         if execution
         and isinstance(execution.payload, ExecutionEvidence)
-        and execution.payload.event in TERMINAL_EVENTS
+        and execution.payload.event in END_EVENTS
         else None
     )
     return WorkUpdate(

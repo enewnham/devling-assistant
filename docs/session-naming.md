@@ -12,7 +12,7 @@ Naming is disabled by default. Enable it with a `naming` block in
 }
 ```
 
-Devling names a top-level conversation in a terminal on its first recorded intent.
+Devling names a top-level conversation on its first recorded intent.
 It sends up to 4,000 characters of that cleaned user prose, the work statement
 from the conversation's latest story, and the available child ticket and PR
 subjects to the configured model. The ticket comes from the request, the
@@ -31,19 +31,20 @@ The story model sets `work_changed` when the developer moves to different work
 or changes what the work covers, measured against the earlier work statement.
 A story without an earlier work statement cannot mark a change.
 
-A change renames the conversation at once when Devling knows its terminal,
-or on its next request otherwise, at least 30 minutes after the last attempt.
+A change triggers a rename if at least 30 minutes have passed since the last
+attempt. Otherwise Devling checks again on the next user request.
 The model receives the current name and keeps it when it still fits. Devling
 then sends nothing. A drift rename carries `replaces` with the name Devling
 last delivered. A receiver that finds another title there keeps that title.
 
 Ask for a fresh name with `bin/pet-notify rename --harness <harness>
---session <thread> --terminal <terminal> --request-id <id>`. The request runs the
+--session <thread> --request-id <id>`. The request runs the
 same naming rules at once without the current name. Its callback echoes
-`request_id`. A conversation without a recorded intent gets
+`request_id`. An overlapping request gets an immediate `Busy` callback.
+A conversation without a recorded intent gets
 `error: "MissingIntent"`.
 
-Aim for a few plain words that fit a phone slot, such as **Hold monitors**.
+Aim for a few plain words, such as **Hold monitors**.
 If the first answer contains an identifier or path, Devling gives that feedback
 to the model once. A second identifier or path fails the attempt. Devling retries a timeout,
 connection error, rate limit or server error once after one second. Authentication
@@ -55,10 +56,9 @@ The callback receives a JSON object on stdin with a stable proposal ID.
 ```json
 {
   "proposal_id": "84c788a926a143059b06c40f97c19c71",
-  "prompt_version": 3,
+  "prompt_version": 4,
   "harness": "codex",
   "session": "native-session-id",
-  "terminal": "terminal-session",
   "reason": "first",
   "cwd": "/path/to/checkout",
   "ticket": "WM-701",
@@ -96,7 +96,7 @@ directory and `~` expands to your home directory.
 {
   "tickets": {
     "provider": "linear",
-    "key_file": "~/.config/workbench/linear.env",
+    "key_file": "~/.config/devling/linear.env",
     "refresh_seconds": 1800
   }
 }

@@ -18,7 +18,7 @@ class ReactionState:
     trouble: set[Activity] = field(default_factory=set)
     unresolved: set[Activity] = field(default_factory=set)
     category_serials: dict[Activity, int] = field(default_factory=dict)
-    terminal: bool = False
+    final: bool = False
     investigating: bool = False
 
     def merge(self, other: ReactionState) -> None:
@@ -45,7 +45,7 @@ class ReactionState:
             self.category_serials[category] = max(
                 serial, self.category_serials.get(category, 0)
             )
-        self.terminal |= other.terminal
+        self.final |= other.final
         self.investigating |= other.investigating
 
 
@@ -133,7 +133,7 @@ class SessionReactions:
                 add(ReactionKind.RECOVERY, category)
         state.trouble.difference_update(recovered)
         state.unresolved = unresolved
-        terminal = session.finished and event in (
+        final = session.finished and event in (
             HookEventKind.TURN_DONE,
             HookEventKind.TURN_ERROR,
             HookEventKind.SUBAGENT_DONE,
@@ -141,8 +141,8 @@ class SessionReactions:
             HookEventKind.TOOL_DONE,
             HookEventKind.TOOL_ERROR,
         )
-        if terminal and not state.terminal:
-            state.terminal = True
+        if final and not state.final:
+            state.final = True
             add(
                 ReactionKind.FAILURE
                 if session.outcome == ExecutionOutcome.ERROR

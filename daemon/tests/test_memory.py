@@ -422,7 +422,7 @@ class MemoryTests(unittest.TestCase):
         )
         self.assertEqual(len(self.memory.recent_events(limit=5)), 5)
 
-    def test_terminal_history_filters_events_before_recent_tool_activity(self) -> None:
+    def test_final_history_filters_events_before_recent_tool_activity(self) -> None:
         self.memory.max_events = 100
         for index in range(4):
             self.event(
@@ -526,7 +526,7 @@ class MemoryTests(unittest.TestCase):
         )
         self.assertEqual(self.memory.projects(["/repo/new"]), [])
 
-    def test_terminal_hooks_report_turn_completion_without_claiming_tool_success(
+    def test_final_hooks_report_turn_completion_without_claiming_tool_success(
         self,
     ) -> None:
         for event in ("turn_done", "subagent_done", "session_end"):
@@ -833,7 +833,7 @@ class MemoryTests(unittest.TestCase):
             json.dumps(events, default=lambda value: value.model_dump(mode="json")),
         )
 
-    def test_terminal_fact_preserves_reconciled_failure(self) -> None:
+    def test_final_fact_preserves_reconciled_failure(self) -> None:
         self.memory.record_event(
             build_session_entry(
                 require(

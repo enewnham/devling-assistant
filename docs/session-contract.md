@@ -1,38 +1,73 @@
 # Session integration
 
-Set `sessions.command` to an argv array naming a local executable. Devling keeps it running with the same restricted PATH as notifications. Exchange one JSON object per line on stdin and stdout, in order. Flush after each reply.
+Devling identifies a conversation by its harness and native session ID. The same
+ID in two harnesses identifies two conversations. The three commands below are
+optional. Configure each as an argv array. They run with a restricted system PATH.
 
-```json
-{"operation":"resolve","harness":"claude","session":"thread","terminal":"tab"}
-{"binding":{"session_id":"stable-id","instance_id":"terminal-incarnation"},"assignment":{"work_id":"WM-807","ticket":"WM-807","pr":"org/repo#42","branch":"WM-807"}}
+## Session lookup
+
+Devling keeps `sessions.command` running. Exchange one JSON object per line on
+stdin and stdout, in order. Flush after each reply. For example, a lookup and
+its reply can look like this.
+
+```jsonl
+{"operation":"resolve","harness":"claude","session":"thread"}
+{"binding":{"session_id":"local","instance_id":"instance"},"assignment":{"branch":"fix"}}
 ```
 
-Return {} for no unique live match. Both binding IDs are required. Assignment fields are optional. A hook event can supply these same objects and a terminal directly. A configured resolver supersedes supplied facts. Children inherit neither. The hook adapter accepts ZMX_SESSION as a terminal hint except from the shared Codex server, where it looks up the thread in Kitty.
+Return `{}` without a unique live match. The optional binding contains two
+opaque IDs supplied by the integration. Together they let a receiver detect a
+changed destination before acting on a delayed event. An assignment may include
+`work_id`, `ticket`, `pr` and `branch`. Devling keeps these separate from observed
+checkout facts. A top-level hook may supply both objects directly. A configured
+resolver supersedes hook values. Child sessions inherit neither.
 
-For `{"operation":"list"}` reply with `{"sessions":[]}`. Each entry supplies harness, session, terminal, needs_name (boolean), binding and any assignment. Devling uses live sessions for recovery. No prompt or title is needed.
+For recovery, return live sessions with a boolean `needs_name` and any captured
+facts. Omit prompts and titles.
 
-Notifications carry terminal and captured facts unchanged across retries. Receivers verify both IDs and conversation before routing. Naming callbacks identify the harness, session and terminal and carry a proposal ID, reason and name or error. Both commands receive JSON on stdin and acknowledge by exiting zero.
+```jsonl
+{"operation":"list"}
+{"sessions":[{"harness":"claude","session":"thread","needs_name":true,"binding":{"session_id":"local","instance_id":"instance"}}]}
+```
 
-Send `{"kind":"rename_session","harness":"claude","session":"thread","terminal":"tab","request_id":"unique"}` as a UTF-8 Unix datagram to the daemon socket (default /tmp/pet-daemon.sock). The naming callback echoes request_id.
+## Callbacks
+
+[Notifications](notifications.md) and [naming](session-naming.md) commands each
+receive one JSON object on stdin and acknowledge it by exiting zero.
+`notify.command` receives the conversation and captured facts unchanged across
+retries. Verify the binding and conversation before routing.
+`naming.command` receives the harness, session, proposal ID, prompt version,
+reason and either a name or an error.
+
+To request a fresh name, send this UTF-8 JSON datagram to the daemon socket
+(default `/tmp/pet-daemon.sock`).
+
+```json
+{"kind":"rename_session","harness":"claude","session":"thread","request_id":"unique"}
+```
+
+The callback echoes `request_id`. If naming is in progress for that conversation,
+the overlapping request gets an immediate callback with `"error":"Busy"`.
+The original request continues.
 
 ## Desktop routing
 
-When desktop notifications are enabled, a separate instance of the session
-command handles these JSON-lines operations.
+A separate instance of `sessions.command` handles desktop notifications.
+Devling echoes the captured binding IDs for each check and click.
 
-- `desktop` returns `{"title":"Caliper"}` for a personal, unseen event in a
-  uniquely verified session. Return `{}` to skip or withdraw it. Check whether
-  permissions and questions are still pending. Asynchronous question tools can
-  return while the question is still on screen.
-- `pending` checks an existing prompt like `desktop` but ignores whether the tab has been seen.
-- `focus` revalidates the captured conversation and terminal instance, then
-  focuses the matching session. Return `{}`. Never reopen a missing session.
-
-Desktop checks include the following fields. Focus uses only the harness, session, terminal and both binding IDs.
-
-```json
-{"operation":"desktop","harness":"claude","session":"thread","terminal":"tab","session_id":"stable-id","instance_id":"terminal-incarnation","captured":"1797712584.25","event":"completion","tool":""}
+```jsonl
+{"operation":"desktop","harness":"claude","session":"thread","session_id":"local","instance_id":"instance","alert_id":"a","captured":"1797712584.25","event":"completion","tool":""}
+{"operation":"focus","harness":"claude","session":"thread","session_id":"local","instance_id":"instance"}
 ```
 
-The capture time is in Unix seconds. Event values are `completion`, `error`,
-`permission` and `question`. The tool name can be empty.
+- `desktop` returns a title such as `{"title":"Release"}` for an unseen event
+  that belongs to the user. Return `{}` to skip it. Check that a permission
+  request or question still needs an answer. An asynchronous question can
+  outlast its tool call.
+- `pending` takes the same fields and checks whether a prompt remains open,
+  even if the user has seen it. Return `{}` to withdraw it.
+- `focus` revalidates the conversation and binding, focuses the matching live
+  session and returns `{}`. Never reopen a missing session.
+
+Capture time is in Unix seconds. Events are `completion`, `error`, `permission`
+and `question`. The tool name can be empty.

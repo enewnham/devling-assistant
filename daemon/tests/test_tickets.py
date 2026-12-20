@@ -72,10 +72,10 @@ class TicketTests(unittest.IsolatedAsyncioTestCase):
             assert post.await_args is not None
             assert post.await_args.kwargs["json"]["variables"] == {"id": "WM-807"}
 
-    def test_key_sources_and_legacy_report(self) -> None:
+    def test_key_sources_include_assignment(self) -> None:
         report = SessionReport.model_validate(
             {
-                "agent_rc": {"session_id": "id", "zmx_id": "1", "work_id": "WM-807"},
+                "assignment": {"work_id": "WM-807"},
                 "context": {"branch": "fix/wm-811"},
                 "observed_at": 1,
                 "payload": {

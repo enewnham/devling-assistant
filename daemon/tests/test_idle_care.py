@@ -63,7 +63,7 @@ class IdlePet:
             self.sessions.handle(
                 {
                     "source": "claude",
-                    "session": "idle-terminal",
+                    "session": "idle-final",
                     "event": "intent",
                     "goal": "PRIVATE_REPOSITORY_DETAIL " * 500,
                 }
@@ -202,7 +202,7 @@ def test_stale_open_turn_ages_out_but_verified_live_tool_stays_engaged(
         pet.sessions.handle(
             {
                 "source": "claude",
-                "session": "idle-terminal",
+                "session": "idle-final",
                 "event": "tool_start",
                 "call": "build",
                 "tool": "Bash",
@@ -240,7 +240,7 @@ async def test_optional_care_uses_one_attempt_and_ignores_work_drift(
         pet.sessions.handle(
             {
                 "source": "claude",
-                "session": "idle-terminal",
+                "session": "idle-final",
                 "event": "intent",
                 "goal": "Fresh work",
             }

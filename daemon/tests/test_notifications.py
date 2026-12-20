@@ -40,6 +40,18 @@ class NotificationTests(unittest.IsolatedAsyncioTestCase):
     def count(self) -> int:
         return self.queue.db.execute("SELECT count(*) FROM outbox").fetchone()[0]
 
+    async def test_schema_reset_discards_queued_events_and_context(self) -> None:
+        self.queue.ingest(self.hook(repo="/sample"))
+        self.queue.db.execute("PRAGMA user_version=1")
+        await self.queue.close()
+        self.queue = Notifications(
+            self.config, self.path / "outbox.sqlite3", lambda: self.now
+        )
+        for table in ("context", "debounce", "outbox"):
+            self.assertIsNone(
+                self.queue.db.execute(f"SELECT * FROM {table}").fetchone()
+            )
+
     def test_setup_error_closes_outbox(self) -> None:
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
@@ -96,8 +108,6 @@ class NotificationTests(unittest.IsolatedAsyncioTestCase):
             self.hook(
                 event="session_start",
                 repo="/work/project",
-                terminal="work",
-                tab_title="Review",
             )
         )
         self.queue.ingest(
@@ -106,7 +116,6 @@ class NotificationTests(unittest.IsolatedAsyncioTestCase):
         await self.queue.deliver()
         payload = json.loads(self.output.read_text())
         self.assertEqual(payload["cwd"], "/work/project")
-        self.assertEqual(payload["terminal"], "work")
         self.assertEqual(payload["event"], "turn_done")
         self.assertNotIn("secret-value", self.output.read_text())
         self.assertLessEqual(len(payload["last_assistant_message"].encode()), 2048)
@@ -123,9 +132,7 @@ class NotificationTests(unittest.IsolatedAsyncioTestCase):
             "pr": "org/backend#4",
             "work_id": "WM-35",
         }
-        self.queue.ingest(
-            self.hook(terminal="same-name", binding=link, assignment=assignment)
-        )
+        self.queue.ingest(self.hook(binding=link, assignment=assignment))
         stored = json.loads(
             self.queue.db.execute("SELECT payload FROM outbox").fetchone()[0]
         )
@@ -140,14 +147,12 @@ class NotificationTests(unittest.IsolatedAsyncioTestCase):
             command=self.command,
             filter={
                 "cwd": "/work/*",
-                "terminal": "build-*",
                 "labels": {"owner": "maintainer"},
                 "needs_attention": True,
             },
         )
         base = {
             "repo": "/work/repo",
-            "terminal": "build-one",
             "labels": {"owner": "maintainer"},
         }
         self.queue.ingest(self.hook(**base, progress="All done"))
@@ -155,7 +160,6 @@ class NotificationTests(unittest.IsolatedAsyncioTestCase):
         self.queue.ingest(
             self.hook(**{**base, "labels": {"owner": "someone"}}, progress="Failed")
         )
-        self.queue.ingest(self.hook(**{**base, "terminal": "other"}, progress="Failed"))
         self.assertEqual(self.count(), 0)
         self.queue.ingest(self.hook(**base, event="waiting", waiting_kind="permission"))
         self.assertEqual(self.count(), 1)

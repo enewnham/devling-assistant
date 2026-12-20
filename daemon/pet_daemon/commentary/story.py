@@ -385,12 +385,12 @@ def _group_sources(sources: dict[str, NarrativeSource]) -> tuple[StoryEvidence, 
             SourceKind.TURN_ENDED,
             SourceKind.PROGRESS,
         }:
-            terminal = next(
+            final = next(
                 source for source in members if source.kind == SourceKind.TURN_ENDED
             )
             result.append(
                 StoryEvidence.from_source(
-                    terminal, tuple(source.identifier for source in members)
+                    final, tuple(source.identifier for source in members)
                 )
             )
         else:

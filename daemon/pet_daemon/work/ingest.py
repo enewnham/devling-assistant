@@ -8,7 +8,7 @@ from typing import Protocol
 from ..domain import ArtifactKind, LinkRelationship
 from ..identity import SessionIdentity
 from ..repository_identity import RepositoryIdentity
-from .association import TERMINAL_EVENTS, reconcile_observation, report_context
+from .association import END_EVENTS, reconcile_observation, report_context
 from .models import ArtifactReference, ExecutionEvidence, ReportContext, SessionReport
 from .observations import (
     BranchObservation,
@@ -120,7 +120,7 @@ class WorkIngestion:
                 if (
                     not appended
                     and isinstance(payload, ExecutionEvidence)
-                    and payload.event in TERMINAL_EVENTS - {"session_end"}
+                    and payload.event in END_EVENTS - {"session_end"}
                 ):
                     break
             return changed
