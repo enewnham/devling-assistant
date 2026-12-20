@@ -1,11 +1,11 @@
 <task-notification>
-<task-id>ab515226ad4c082b3</task-id>
-<tool-use-id>toolu_018afMDGkuJ9pfh6Ud5wjbNC</tool-use-id>
-<output-file>/private/tmp/claude-501/-Users-dev-sc-backend--dev-wm-292-conversation-deal-filtering/f11b6044-6a05-47a5-9acd-9d9ebde9edd6/tasks/ab515226ad4c082b3.output</output-file>
+<task-id>a0000000000000001</task-id>
+<tool-use-id>toolu_000000000000000000000001</tool-use-id>
+<output-file>/tmp/claude-1000/-home-example-repo/00000000-0000-4000-8000-000000000001/tasks/a0000000000000001.output</output-file>
 <status>completed</status>
-<summary>Agent "Research stale-read guard best practices" finished</summary>
+<summary>Agent "Check example input" finished</summary>
 <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
-<result>This agent's report was delivered to you as a message from "ab515226ad4c082b3" (its SubagentHandback call). Read it there; it is not repeated here.
+<result>This agent's report was delivered to you as a message from "a0000000000000001" (its SubagentHandback call). Read it there; it is not repeated here.
 </result>
-<usage><subagent_tokens>88728</subagent_tokens><tool_uses>15</tool_uses><duration_ms>76766</duration_ms></usage>
+<usage><subagent_tokens>10000</subagent_tokens><tool_uses>10</tool_uses><duration_ms>20000</duration_ms></usage>
 </task-notification>
