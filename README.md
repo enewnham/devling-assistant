@@ -19,6 +19,17 @@ export ANTHROPIC_API_KEY='your-api-key'
 bin/pet-daemon
 ```
 
+### Sign local builds
+
+For a stable overlay identity across rebuilds, run `make setup-signing`. It
+creates a self-signed `devling dev` identity in your login Keychain, trusts it
+for code signing, and builds the app. Approve the Keychain prompt if asked.
+Run the same target to reuse the identity after cleaning the build directory.
+
+`make build` uses the identity saved in `overlay/.build/signing-identity` or
+signs ad hoc if none is saved. To select and save another identity, run
+`DEVLING_SIGN_IDENTITY="<identity>" make build`.
+
 ### Run in the background
 
 The pet can run as a daemon and start automatically at login.

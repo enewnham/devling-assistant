@@ -1,4 +1,4 @@
-.PHONY: setup build importer run demo install-agent uninstall-agent restart-agent status-agent install-mcp-agent uninstall-mcp-agent restart-mcp-agent status-mcp-agent test test-python test-swift check lint lint-python lint-swift complexity complexity-python complexity-swift format assets clean
+.PHONY: setup setup-signing build importer run demo install-agent uninstall-agent restart-agent status-agent install-mcp-agent uninstall-mcp-agent restart-mcp-agent status-mcp-agent test test-python test-swift check lint lint-python lint-swift complexity complexity-python complexity-swift format assets clean
 
 SWIFT_FLAGS ?= --disable-sandbox
 PYTHON_TEST_WORKERS ?= 4
@@ -12,6 +12,10 @@ export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR
 
 setup:
 	uv sync --project daemon --locked --python 3.15
+
+setup-signing:
+	bash scripts/setup-signing.sh
+	$(MAKE) build DEVLING_SIGN_IDENTITY="devling dev"
 
 build:
 	CI=true xcrun swift build --package-path overlay -c release $(SWIFT_FLAGS)
@@ -108,6 +112,7 @@ format: setup
 	$(UV_RUN) ruff format $(PYTHON_PATHS)
 
 check: lint test
+	bash -n scripts/setup-signing.sh
 	bash -n scripts/fetch-assets.sh
 	bash -n examples/pet-run
 	bash -n bin/pet-daemon

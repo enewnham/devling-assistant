@@ -6,9 +6,8 @@ that supports desktop routing. Command notifications work independently.
 
 1. Configure your sprite pack and session integration in `pet.config.json`.
 2. Run `make build`. The app uses the pack’s waiting or idle frame as its icon.
-   To sign with your own macOS identity, run
-   `DEVLING_SIGN_IDENTITY="<identity>" make build`. The build remembers the
-   identity under `overlay/.build` until you clean it. Without one it signs locally.
+   For a stable [local signing identity](../README.md#sign-local-builds),
+   run `make setup-signing` in place of `make build`.
 3. Set `overlay_binary` to `overlay/.build/Devling.app/Contents/MacOS/Devling`.
    Start Devling or run `make restart-agent` for a running LaunchAgent.
 4. Run `bin/pet-notify test --sound Ping` and allow alerts and sounds when macOS
