@@ -259,15 +259,26 @@ class SessionNaming:
         self.tasks: dict[SessionIdentity, asyncio.Task[None]] = {}
         self.callbacks: set[asyncio.Task[bool]] = set()
         self.drifted: set[SessionIdentity] = set()
+        self.awaiting_target: set[SessionIdentity] = set()
         self.attempted_at: dict[SessionIdentity, float] = {}
 
-    def ingest(self, hook: HookEvent) -> None:
-        if hook.event != "intent" or hook.parent:
+    def ingest(self, hook: HookEvent, *, resolved: bool = True) -> None:
+        if hook.parent:
             return
-        if not self.memory.has_session_name(hook.subject):
-            self.schedule(hook.subject)
+        session = hook.subject
+        if hook.event == "session_end":
+            self.awaiting_target.discard(session)
             return
-        self.rename_drifted(hook.subject)
+        if hook.event != "intent" and session not in self.awaiting_target:
+            return
+        if not resolved:
+            self.awaiting_target.add(session)
+            return
+        self.awaiting_target.discard(session)
+        if not self.memory.has_session_name(session):
+            self.schedule(session)
+            return
+        self.rename_drifted(session)
 
     def mark_work_changed(self, session: SessionIdentity) -> None:
         log.info("naming.drift", harness=session.source, session=session.native_id)

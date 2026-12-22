@@ -392,7 +392,8 @@ class Daemon:
         if self.tickets and hook.event == "intent":
             self.tickets.invalidate_targets()
         if self.naming:
-            self.naming.ingest(hook)
+            resolved = self.resolver is None or bool(hook.binding or hook.assignment)
+            self.naming.ingest(hook, resolved=resolved)
         if self.notifications:
             self.notifications.ingest(hook)
             self.notifications.schedule()

@@ -19,12 +19,13 @@ from pet_daemon.daemon import Daemon
 from pet_daemon.domain import (
     ArtifactKind,
     EvidenceSource,
+    HookEventKind,
     LinkRelationship,
     ModelPurpose,
     PullRequestState,
     SpeechReason,
 )
-from pet_daemon.identity import WorkAssignment
+from pet_daemon.identity import SessionBinding, WorkAssignment
 from pet_daemon.repository_identity import RemoteRepository
 from pet_daemon.runtime import HookEvent
 from pet_daemon.sessions.naming import (
@@ -621,6 +622,37 @@ class NamingTests(unittest.IsolatedAsyncioTestCase):
                 assert results["thread"]["name"] == "fix sockets"
                 assert results["missing"]["name"] == "fix sockets"
                 assert len(self.model.calls) == 3
+            finally:
+                await daemon.close()
+
+    async def test_configured_lookup_waits_for_a_live_naming_target(self) -> None:
+        config = self.daemon_config()
+        config.sessions = SessionConfig(command=("unused",))
+        async with AsyncAnthropic(api_key="test") as client:
+            daemon = Daemon(config, client)
+            try:
+                naming = require(daemon.naming)
+                naming.client = self.model
+                naming.runner = self.run_callback
+                short = self.hook.model_copy(update={"session": "unmanaged"})
+                daemon.ingest_hook(short)
+                daemon.ingest_hook(
+                    short.model_copy(update={"event": HookEventKind.SESSION_END})
+                )
+                daemon.ingest_hook(self.hook)
+                await asyncio.gather(*tuple(naming.tasks.values()))
+                assert not self.model.calls
+                bound = self.hook.model_copy(
+                    update={
+                        "event": HookEventKind.PROGRESS,
+                        "binding": SessionBinding(
+                            session_id="local", instance_id="instance"
+                        ),
+                    }
+                )
+                daemon.ingest_hook(bound)
+                await asyncio.gather(*tuple(naming.tasks.values()))
+                assert [item["session"] for item in self.payloads] == ["thread"]
             finally:
                 await daemon.close()
 

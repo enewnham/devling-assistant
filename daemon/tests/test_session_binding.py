@@ -1,10 +1,14 @@
+import asyncio
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 from pet_daemon.mcp.server import WorkContext
 from pet_daemon.mcp.work import group_threads, thread_summary
 from pet_daemon.runtime import HookEvent
+from pet_daemon.sessions.resolver import Resolver, SessionConfig
 from pet_daemon.sessions.tracking import Sessions
 from pet_daemon.storage import Memory
 
@@ -72,10 +76,6 @@ class LocalSessionTests(unittest.TestCase):
 
 class SessionContractTests(unittest.IsolatedAsyncioTestCase):
     async def test_resolve_uses_only_conversation_identity(self) -> None:
-        import sys
-
-        from pet_daemon.sessions.resolver import Resolver, SessionConfig
-
         script = """
 import json, sys
 assert json.loads(input()) == {"operation":"resolve","harness":"claude","session":"thread"}
@@ -92,3 +92,28 @@ print('{"binding":{"session_id":"local","instance_id":"instance"},"assignment":{
         await resolver.resolve(child)
         self.assertIsNone(child.binding)
         self.assertIsNone(child.assignment)
+
+    async def test_ready_reply_survives_a_busy_daemon_loop(self) -> None:
+        script = """import sys
+for line in sys.stdin:
+    print('{"title":"ready"}', flush=True)
+"""
+        resolver = Resolver(SessionConfig(command=(sys.executable, "-c", script)))
+        self.addAsyncCleanup(resolver.close)
+        assert (await resolver.ask(operation="desktop")).title == "ready"
+        resolver.config.timeout_seconds = 0.1
+        asyncio.get_running_loop().call_soon(time.sleep, 0.2)
+        reply = await resolver.ask(operation="desktop")
+        assert reply.title == "ready"
+
+    async def test_silent_command_times_out_and_closes(self) -> None:
+        resolver = Resolver(
+            SessionConfig(
+                command=(sys.executable, "-c", "import sys; sys.stdin.read()"),
+                timeout_seconds=0.1,
+            )
+        )
+        self.addAsyncCleanup(resolver.close)
+        reply = await resolver.ask(operation="resolve")
+        assert reply.error == "unavailable"
+        assert resolver.process is None

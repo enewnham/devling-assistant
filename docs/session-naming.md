@@ -12,8 +12,10 @@ Naming is disabled by default. Enable it with a `naming` block in
 }
 ```
 
-Devling names a top-level conversation on its first recorded intent.
-It sends up to 4,000 characters of that cleaned user prose, the work statement
+Devling names a top-level conversation from its first recorded intent.
+With a session lookup command, naming waits for a hook with a live binding
+or work assignment. Conversations that end without a match get no proposal.
+Devling sends up to 4,000 characters of the cleaned request, the work statement
 from the conversation's latest story, and the available child ticket and PR
 subjects to the configured model. The ticket comes from the request, the
 work assignment or the branch. The PR subjects cover every observed PR the
